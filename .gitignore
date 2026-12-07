@@ -1,1 +1,10 @@
 .venv
+
+# Entorno de build
+.pio/
+.vscode/
+
+# Credenciales: nunca al repo
+secrets.h
+*.bin
+*.elf

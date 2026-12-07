@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "author": "Carlos",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-s3-devkitc-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {
+        "psramSize": "8",
+        "psramType": "octal",
+        "flashSize": "16"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "sw1",
+      "top": -60,
+      "left": 120,
+      "attrs": {
+        "color": "yellow",
+        "label": "SW1 GPIO14",
+        "xray": "1",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b1",
+      "top": -60,
+      "left": 220,
+      "attrs": {
+        "color": "blue",
+        "label": "B1 GPIO15",
+        "xray": "1",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b2",
+      "top": -60,
+      "left": 320,
+      "attrs": {
+        "color": "green",
+        "label": "B2 GPIO16",
+        "xray": "1",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b3",
+      "top": -60,
+      "left": 420,
+      "attrs": {
+        "color": "orange",
+        "label": "B3 GPIO17",
+        "xray": "1",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "b4",
+      "top": -60,
+      "left": 520,
+      "attrs": {
+        "color": "purple",
+        "label": "B4 GPIO18",
+        "xray": "1",
+        "bounce": "0"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "sw1:1.l",
+      "esp:14",
+      "gold",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "b1:1.l",
+      "esp:15",
+      "blue",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "b2:1.l",
+      "esp:16",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "b3:1.l",
+      "esp:17",
+      "orange",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "b4:1.l",
+      "esp:18",
+      "purple",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "sw1:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "v10",
+        "*"
+      ]
+    ],
+    [
+      "b1:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "v20",
+        "*"
+      ]
+    ],
+    [
+      "b2:2.r",
+      "esp:GND.2",
+      "black",
+      [
+        "v30",
+        "*"
+      ]
+    ],
+    [
+      "b3:2.r",
+      "esp:GND.2",
+      "black",
+      [
+        "v40",
+        "*"
+      ]
+    ],
+    [
+      "b4:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "v50",
+        "*"
+      ]
+    ]
+  ],
+  "dependencies": {}
+}
