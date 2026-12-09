@@ -189,15 +189,17 @@ static void canales_especificos() {
   display_digito2(canal % 10);
 }
 
-// Modo 4: bloquea el canal 76 con portadora y, cada 2 s, abre una ventana
-// de 400 ms para escuchar en el 76 y registrar (robar) lo que transmita la
-// defensa. Asi los logs muestran actividad aunque el bloqueo sea continuo.
+// Modo 4: escaneo rapido de su tabla (60 ms por canal). Al oir una trama
+// valida se FIJA en ese canal: 800 ms de portadora (bloqueo) + 200 ms de
+// escucha (robo) por ciclo. Si deja de oir 15 s, vuelve a escanear.
 static void bloqueo_escucha() {
-  static bool escuchando = false;
-  static unsigned long ultimoRefuerzo = 0, ultimoResumen = 0;
+  static bool escuchando = false, fijado = false;
+  static uint8_t idx = 0, canal = 0;
+  static unsigned long ultimoPaso = 0, ultimoRefuerzo = 0, ultimaTrama = 0;
   static uint16_t robados = 0;
   if (!bloqIniciado) {
     bloqIniciado = true;
+    fijado = false;
     radio.stopConstCarrier();
     radio.powerUp();
     radio.setCRCLength(RF24_CRC_16);
@@ -207,52 +209,74 @@ static void bloqueo_escucha() {
     radio.openWritingPipe(PIPE);
     radio.openReadingPipe(1, PIPE);
     estabaPortadora = true;  // al salir a conejo hay que rearmar (CW->TX)
-    Serial.println("[BLOQUEO] modo 4: portadora en 76 con ventanas de escucha");
+    Serial.println("[BLOQUEO] modo 4: escaneo rapido y fijado al oir tramas");
   }
-  // 0-400 ms de cada 2000: escuchar en el 76; el resto: portadora en el 76.
-  bool ventana = (millis() % 2000) < 400;
-  if (ventana) {
-    if (!escuchando) {
+  uint8_t total = hop_count + 1;  // tabla de la defensa + 76
+  auto canalDe = [](uint8_t i) -> uint8_t { return i == hop_count ? 76 : hop_table[i]; };
+
+  if (!fijado) {
+    // Escaneo: 60 ms por canal, ciclando la tabla entera.
+    if (millis() - ultimoPaso >= 60) {
+      ultimoPaso = millis();
+      idx = (idx + 1) % total;
+      canal = canalDe(idx);
+      radio.stopListening();
+      radio.setChannel(canal);
+      radio.startListening();  // hace powerUp si venia de la portadora
+      escuchando = true;
+    }
+  } else {
+    // Fijado: 800 ms portadora + 200 ms escucha en el mismo canal.
+    bool ventana = (millis() % 1000) >= 800;
+    if (!ventana) {
+      if (escuchando) {
+        escuchando = false;
+        radio.stopListening();
+        radio.flush_rx();
+      }
+      if (millis() - ultimoRefuerzo >= 250) {
+        ultimoRefuerzo = millis();
+        radio.startConstCarrier(RF24_PA_MAX, canal);
+      }
+    } else if (!escuchando) {
       escuchando = true;
       radio.stopConstCarrier();
       radio.powerUp();
       radio.setDataRate(RF24_250KBPS);
-      radio.setChannel(76);
+      radio.setChannel(canal);
       radio.startListening();
     }
-    if (radio.available()) {
-      uint8_t frame[FRAME_SIZE];
-      radio.read(frame, FRAME_SIZE);
-      if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
-        robados++;
-        Serial.printf("[ROBO] canal 76 tipo %c seq %u\n", frame[3], frame[1]);
-        if (frame[3] == 'M' && frame[4] == FEC_OUT) {
-          uint8_t dec[FEC_IN];
-          uint32_t fixed = 0;
-          if (fec_decode(&frame[5], FEC_OUT, dec, &fixed) >= 0 && dec[0] <= 11) {
-            char txt[12] = {0};
-            memcpy(txt, &dec[1], dec[0]);
-            Serial.printf("[ROBO] texto: %s\n", txt);
-          }
+    if (millis() - ultimaTrama >= 15000) {
+      fijado = false;
+      escuchando = false;
+      Serial.println("[BLOQUEO] 15 s sin tramas: vuelve a escanear");
+    }
+  }
+
+  if (escuchando && radio.available()) {
+    uint8_t frame[FRAME_SIZE];
+    radio.read(frame, FRAME_SIZE);
+    if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
+      robados++;
+      ultimaTrama = millis();
+      if (!fijado) {
+        fijado = true;
+        Serial.printf("[FIJADO] canal %u: aqui se comunican\n", canal);
+      }
+      Serial.printf("[ROBO] canal %u tipo %c seq %u\n", canal, frame[3], frame[1]);
+      if (frame[3] == 'M' && frame[4] == FEC_OUT) {
+        uint8_t dec[FEC_IN];
+        uint32_t fixed = 0;
+        if (fec_decode(&frame[5], FEC_OUT, dec, &fixed) >= 0 && dec[0] <= 11) {
+          char txt[12] = {0};
+          memcpy(txt, &dec[1], dec[0]);
+          Serial.printf("[ROBO] texto: %s\n", txt);
         }
       }
     }
-  } else {
-    if (escuchando) {
-      escuchando = false;
-      radio.stopListening();
-      radio.flush_rx();
-    }
-    if (millis() - ultimoRefuerzo >= 250) {
-      ultimoRefuerzo = millis();
-      radio.startConstCarrier(RF24_PA_MAX, 76);
-    }
   }
-  if (millis() - ultimoResumen >= 10000) {  // resumen cada 10 s, no por evento
-    ultimoResumen = millis();
-    Serial.printf("[BLOQUEO] 76 · robados=%u\n", robados);
-  }
-  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con punto parpadeando
+  display_digito(canal / 10);                 // canal actual en el display
+  display_digito2(canal % 10);
 }
 
 static void fijar_modo(Modo m) {
