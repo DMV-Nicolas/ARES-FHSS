@@ -96,6 +96,21 @@
   </p>
   <canvas id="spectrum" width="512" height="240"></canvas>
 
+
+  <h2>Medición de alcance</h2>
+  <p>
+    <label>Distancia (m) <input id="range-dist" type="number" min="0" step="0.5" value="2"></label>
+    <button id="range-capture">Capturar muestra</button>
+    <button id="range-export">Exportar CSV</button>
+  </p>
+  <table id="range-table">
+    <thead>
+      <tr><th>Distancia (m)</th><th>PDR</th><th>BER PRBS</th><th>Hora</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <p>El nRF24L01+ no tiene RSSI numérico (solo RPD binario, señal &gt; -64 dBm):
+     el alcance se mide por PDR y BER contra la distancia.</p>
   <h2>Teoría</h2>
   <p>Shannon-Hartley: C = B · log₂(1 + SNR)</p>
   <p>
@@ -451,6 +466,55 @@
       historyRender();
     });
     historyRender();
+
+    // medicion de alcance: el operador anota la distancia y se guarda el
+    // PDR/BER que el panel muestra en ese momento (localStorage + CSV)
+    const RANGE_KEY = "trx_range";
+    const rangeBody = document.querySelector("#range-table tbody");
+
+    function rangeLoad() {
+      try {
+        return JSON.parse(localStorage.getItem(RANGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function rangeRender() {
+      rangeBody.innerHTML = "";
+      for (const sample of rangeLoad()) {
+        const row = document.createElement("tr");
+        for (const value of [sample.dist, sample.pdr, sample.ber, sample.at]) {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        }
+        rangeBody.appendChild(row);
+      }
+    }
+
+    document.getElementById("range-capture").addEventListener("click", () => {
+      const dist = Number(document.getElementById("range-dist").value);
+      const samples = rangeLoad();
+      samples.push({
+        dist,
+        pdr: document.getElementById("stats-pdr").textContent,
+        ber: document.getElementById("stats-ber-prbs").textContent,
+        at: new Date().toLocaleTimeString(),
+      });
+      localStorage.setItem(RANGE_KEY, JSON.stringify(samples));
+      rangeRender();
+    });
+
+    document.getElementById("range-export").addEventListener("click", () => {
+      const rows = ["distancia_m,pdr,ber_prbs,hora"];
+      for (const s of rangeLoad()) rows.push(`${s.dist},${s.pdr},${s.ber},${s.at}`);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
+      link.download = "alcance.csv";
+      link.click();
+    });
+    rangeRender();
 
     // calculadoras de teoria (story #11)
     function updateShannon() {

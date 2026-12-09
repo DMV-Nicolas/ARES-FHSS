@@ -77,10 +77,10 @@ static void build_hop_table() {
 }
 
 static uint8_t canalActual = 255;
-enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO, M_APAGADO, M_PERSIGUE, M_DIBUJO };
+enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO, M_APAGADO, M_PERSIGUE, M_DIBUJO, M_SECUESTRO };
 static Modo modo = M_CONEJO;
 static bool estabaPortadora = false, b1Previo = false, bloqIniciado = false,
-            persigIniciado = false;
+            persigIniciado = false, secuesIniciado = false;
 
 // Dos displays 5161BS (anodo comun), cada uno con VCC fijo a 3V3 y sus
 // propios pines de segmento (resistencia de 100 ohmios por segmento):
@@ -270,13 +270,70 @@ static void dibujar_conejo() {
     }
   }
 }
+
+// Modo 7: secuestro de baliza. Forja tramas 'S' (baliza de borde) con un
+// indice fijo: su receptor adopta ese hop_index y corrige la fase contra
+// nosotros (trx_node.ino, receive_fhss). Luego ponemos portadora en ese
+// canal. Ciclo: 2 s de balizas falsas + 4 s de bloqueo.
+static void secuestro() {
+  static unsigned long inicio = 0, ultimaBaliza = 0, ultimoRefuerzo = 0;
+  static bool enPortadora = false;
+  const uint8_t objetivo = 0;              // indice en la tabla de la defensa
+  uint8_t canalObj = hop_table[objetivo];   // semilla 1, M 20 -> canal 80
+  if (!secuesIniciado) {
+    secuesIniciado = true;
+    inicio = millis();
+    radio.stopConstCarrier();
+    radio.powerUp();
+    radio.setCRCLength(RF24_CRC_16);
+    radio.setAutoAck(false);
+    radio.setDataRate(RF24_250KBPS);
+    radio.setPALevel(RF24_PA_MAX);
+    radio.openWritingPipe(PIPE);
+    radio.stopListening();
+    enPortadora = false;
+    Serial.printf("[SECUESTRO] forzando su indice %u (canal %u)\n", objetivo, canalObj);
+  }
+  bool faseBalizas = (millis() - inicio) % 6000 < 2000;
+  if (faseBalizas) {
+    if (enPortadora) {           // salir de la portadora para poder transmitir
+      radio.stopConstCarrier();
+      radio.powerUp();
+      radio.stopListening();
+      enPortadora = false;
+    }
+    // barre su tabla completa: la baliza falsa se manda en cada canal, asi
+    // la oyen sin importar en cual esten
+    static uint8_t barrido = 0;
+    if (millis() - ultimaBaliza >= 20) {
+      ultimaBaliza = millis();
+      barrido = (barrido + 1) % hop_count;
+      radio.stopListening();
+      radio.setChannel(hop_table[barrido]);
+      uint8_t frame[FRAME_SIZE] = {0};
+      frame[0] = PROTOCOL_VERSION;
+      frame[1] = objetivo;       // indice que su receptor adopta
+      frame[2] = SYNC_ID;
+      frame[3] = 'S';
+      frame[4] = 0;              // baliza de borde: re-adopta indice y fase
+      radio.writeFast(frame, FRAME_SIZE);
+      (void)radio.txStandBy(20);
+    }
+  } else if (millis() - ultimoRefuerzo >= 250) {
+    ultimoRefuerzo = millis();
+    radio.startConstCarrier(RF24_PA_MAX, canalObj);
+    enPortadora = true;
+  }
+  mostrar_canal(canalObj);
+}
 static void fijar_modo(Modo m) {
   if (m == modo) return;
   modo = m;
   canalActual = 255;
   if (m == M_BLOQUEO) bloqIniciado = false;
   if (m == M_PERSIGUE) persigIniciado = false;
-  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : m == M_BLOQUEO ? "bloqueo fijo 76" : m == M_PERSIGUE ? "persiguiendo su salto" : m == M_DIBUJO ? "dibujando el conejo" : "radio apagada");
+  if (m == M_SECUESTRO) secuesIniciado = false;
+  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : m == M_BLOQUEO ? "bloqueo fijo 76" : m == M_PERSIGUE ? "persiguiendo su salto" : m == M_DIBUJO ? "dibujando el conejo" : m == M_SECUESTRO ? "secuestro de baliza" : "radio apagada");
 }
 
 static void revisar_selector() {
@@ -289,12 +346,13 @@ static void revisar_selector() {
     else if (c == '0') fijar_modo(M_APAGADO);
     else if (c == '5') fijar_modo(M_PERSIGUE);
     else if (c == '6') fijar_modo(M_DIBUJO);
+    else if (c == '7') fijar_modo(M_SECUESTRO);
   }
   bool b1 = digitalRead(PIN_B1) == LOW;
   static unsigned long ultimoB1 = 0;
   if (b1 && !b1Previo && millis() - ultimoB1 > 250) {
     ultimoB1 = millis();
-    fijar_modo((Modo)((modo + 1) % 6));
+    fijar_modo((Modo)((modo + 1) % 8));
   }
   b1Previo = b1;
 }
@@ -447,6 +505,10 @@ void loop() {
       Serial.println("[DIBUJO] conejo pintado en canales 20-35, 25 ms por pixel");
     }
     delay(1000);
+    return;
+  }
+  if (modo == M_SECUESTRO) {
+    secuestro();
     return;
   }
   if (estabaPortadora) {                  // saliendo de un modo con portadora
