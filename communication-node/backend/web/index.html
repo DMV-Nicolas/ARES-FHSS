@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tx_node</title>
+  <style>
+    body { font-family: monospace; max-width: 32rem; margin: 3rem auto; }
+    input { width: 100%; padding: 0.5rem; font: inherit; }
+    button { margin-top: 0.75rem; padding: 0.5rem 1.25rem; font: inherit; }
+    #status { margin-top: 1rem; padding: 0.5rem; background: #f4f4f4; }
+  </style>
+</head>
+<body>
+  <h1>Enviar mensaje</h1>
+  <input id="text" maxlength="11" placeholder="hasta 11 caracteres" autofocus>
+  <button id="send">Enviar</button>
+  <p id="status">listo</p>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const textEl = document.getElementById("text");
+
+    function show(message) {
+      statusEl.textContent = message;
+    }
+
+    document.getElementById("send").addEventListener("click", send);
+    textEl.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+
+    async function send() {
+      show("enviando...");
+      try {
+        const response = await fetch("/api/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: textEl.value }),
+        });
+        if (response.ok) {
+          show("enviado");
+        } else {
+          const error = await response.json();
+          show("error: " + error.detail);
+        }
+      } catch {
+        show("error: no se pudo contactar al backend");
+      }
+    }
+
+    // estado en vivo difundido por el backend
+    new WebSocket(`ws://${location.host}/ws`).onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.t === "send_status") {
+        show(`confirmación del módulo: ${message.status}`);
+      }
+    };
+  </script>
+</body>
+</html>
