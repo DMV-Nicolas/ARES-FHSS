@@ -359,6 +359,10 @@ void setup() {
     Serial.println("un nRF sano da STATUS=0x0E CONFIG=0x08 RF=0x0E");
     return;
   }
+  // El reset no limpia RF_SETUP: si quedaron CONT_WAVE/PLL_LOCK de un modo
+  // portadora previo, el TX normal falla. stopConstCarrier() los borra.
+  radio.stopConstCarrier();
+  radio.powerUp();  // stopConstCarrier hace powerDown: reactivar antes de TX
   radio.setAutoAck(false);
   radio.setDataRate(RF24_250KBPS);  // ritmo de la defensa (trx_node current_dr)
   radio.setPALevel(RF24_PA_MAX);   // el modulo pelado consume poco: 20 uF bastan
