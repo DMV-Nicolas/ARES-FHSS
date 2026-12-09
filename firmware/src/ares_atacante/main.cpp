@@ -165,7 +165,7 @@ static void bloqueo_escucha() {
     estabaPortadora = true;  // al salir a conejo hay que rearmar (CW->TX)
     Serial.println("[BLOQUEO] portadora fija en canal 76");
   }
-  if (millis() - ultimoRefuerzo >= 250) {
+  if (millis() - ultimoRefuerzo >= 5000) {
     ultimoRefuerzo = millis();
     radio.startConstCarrier(RF24_PA_MAX, 76);
   }
