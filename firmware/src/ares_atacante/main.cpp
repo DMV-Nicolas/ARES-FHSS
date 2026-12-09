@@ -236,6 +236,9 @@ void setup() {
   delay(300);
   pinMode(PIN_MODO, INPUT_PULLUP);
   display_init();
+  display_bits(0b11111111);  // autotest: todos los segmentos 1,5 s
+  delay(1500);
+  display_bits(0);
   build_hop_table();
   pinMode(PIN_B1, INPUT_PULLUP);
   // Arranca bloqueando (portadora en 76): el conejo solo si se pide con 2
