@@ -77,9 +77,10 @@ static void build_hop_table() {
 }
 
 static uint8_t canalActual = 255;
-enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO, M_APAGADO };
+enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO, M_APAGADO, M_PERSIGUE, M_DIBUJO };
 static Modo modo = M_CONEJO;
-static bool estabaPortadora = false, b1Previo = false, bloqIniciado = false;
+static bool estabaPortadora = false, b1Previo = false, bloqIniciado = false,
+            persigIniciado = false;
 
 // Dos displays 5161BS (anodo comun), cada uno con VCC fijo a 3V3 y sus
 // propios pines de segmento (resistencia de 100 ohmios por segmento):
@@ -174,12 +175,108 @@ static void bloqueo_escucha() {
   aplicar_patron(SEG_PINES2, DIGITOS[6] | ((millis() / 500) & 1));
 }
 
+// Modo 5: persigue el salto. Escucha en toda su secuencia hasta oir una trama
+// valida, calcula la fase de su salto y pone portadora en el canal que la
+// defensa usa en cada turno (250 ms).
+static void perseguir() {
+  static bool sincronizado = false;
+  static uint8_t scanIdx = 0, idxP = 255;
+  static unsigned long ultimoScan = 0, ancla = 0;
+  if (!persigIniciado) {
+    persigIniciado = true;
+    sincronizado = false;
+    radio.stopConstCarrier();
+    radio.powerUp();
+    radio.setCRCLength(RF24_CRC_16);
+    radio.setAutoAck(false);
+    radio.setDataRate(RF24_250KBPS);
+    radio.setPALevel(RF24_PA_MAX);
+    radio.openWritingPipe(PIPE);
+    radio.openReadingPipe(1, PIPE);
+    estabaPortadora = true;  // al salir a conejo hay que rearmar (escucha->TX)
+    scanIdx = 0;
+    radio.stopListening();
+    radio.setChannel(hop_table[0]);
+    radio.startListening();
+    ultimoScan = millis();
+    Serial.println("[PERSIGUE] escuchando para sincronizar");
+  }
+  if (!sincronizado) {
+    if (millis() - ultimoScan >= 120) {
+      ultimoScan = millis();
+      scanIdx = (scanIdx + 1) % hop_count;
+      radio.stopListening();
+      radio.setChannel(hop_table[scanIdx]);
+      radio.startListening();
+    }
+    if (radio.available()) {
+      uint8_t frame[FRAME_SIZE];
+      radio.read(frame, FRAME_SIZE);
+      if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
+        sincronizado = true;
+        idxP = 255;
+        ancla = millis() - (unsigned long)scanIdx * 250UL;
+        radio.stopListening();
+        Serial.printf("[PERSIGUE] sincronizado en canal %u\n", hop_table[scanIdx]);
+      }
+    }
+    mostrar_canal(hop_table[scanIdx]);
+    return;
+  }
+  uint8_t idx = ((millis() - ancla) / 250) % hop_count;
+  if (idx != idxP) {
+    idxP = idx;
+    radio.startConstCarrier(RF24_PA_MAX, hop_table[idx]);
+  }
+  mostrar_canal(hop_table[idx]);
+}
+
+// Modo 6: pinta un conejo en el espectro. Cada columna es un canal (base 20)
+// y cada fila un instante: portadora encendida = pixel. Requiere un SDR o
+// analizador de espectro en cascada para verlo; el patron se verifica aqui
+// imprimiendolo en ASCII por el puerto.
+static const uint8_t CONEJO_IMG[12][16] = {
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+    {0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0},
+    {0,0,0,1,1,1,0,0,0,1,1,1,1,0,0,0},
+    {0,0,0,1,1,1,0,0,0,1,1,1,1,0,0,0},
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0,0},
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,1,0,0},
+    {0,0,1,1,0,1,1,1,1,1,1,0,1,1,0,0},
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,1,0,0},
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0,0},
+    {0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0},
+    {0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0},
+    {0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0},
+};
+static void dibujar_conejo() {
+  const uint8_t canalBase = 20, pixelMs = 25;
+  bool encendido = false;
+  for (uint8_t fila = 0; fila < 12; fila++) {
+    for (uint8_t col = 0; col < 16; col++) {
+      bool on = CONEJO_IMG[fila][col];
+      if (on && !encendido) {
+        radio.startConstCarrier(RF24_PA_MAX, canalBase + col);
+        encendido = true;
+      } else if (!on && encendido) {
+        radio.stopConstCarrier();
+        encendido = false;
+      }
+      delay(pixelMs);
+    }
+    if (encendido) {
+      radio.stopConstCarrier();
+      encendido = false;
+    }
+  }
+}
 static void fijar_modo(Modo m) {
   if (m == modo) return;
   modo = m;
   canalActual = 255;
   if (m == M_BLOQUEO) bloqIniciado = false;
-  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : m == M_BLOQUEO ? "bloqueo+escucha" : "radio apagada");
+  if (m == M_PERSIGUE) persigIniciado = false;
+  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : m == M_BLOQUEO ? "bloqueo fijo 76" : m == M_PERSIGUE ? "persiguiendo su salto" : m == M_DIBUJO ? "dibujando el conejo" : "radio apagada");
 }
 
 static void revisar_selector() {
@@ -190,12 +287,14 @@ static void revisar_selector() {
     else if (c == '3') fijar_modo(M_CANALES);
     else if (c == '4') fijar_modo(M_BLOQUEO);
     else if (c == '0') fijar_modo(M_APAGADO);
+    else if (c == '5') fijar_modo(M_PERSIGUE);
+    else if (c == '6') fijar_modo(M_DIBUJO);
   }
   bool b1 = digitalRead(PIN_B1) == LOW;
   static unsigned long ultimoB1 = 0;
   if (b1 && !b1Previo && millis() - ultimoB1 > 250) {
     ultimoB1 = millis();
-    fijar_modo((Modo)((modo + 1) % 5));
+    fijar_modo((Modo)((modo + 1) % 6));
   }
   b1Previo = b1;
 }
@@ -330,6 +429,24 @@ void loop() {
   }
   if (modo == M_BLOQUEO) {
     bloqueo_escucha();
+    return;
+  }
+  if (modo == M_PERSIGUE) {
+    perseguir();
+    return;
+  }
+  if (modo == M_DIBUJO) {
+    dibujar_conejo();
+    static bool mostrado = false;
+    if (!mostrado) {  // el mapa ASCII una sola vez para verificar el patron
+      mostrado = true;
+      for (uint8_t f = 0; f < 12; f++) {
+        for (uint8_t c = 0; c < 16; c++) Serial.print(CONEJO_IMG[f][c] ? '#' : '.');
+        Serial.println();
+      }
+      Serial.println("[DIBUJO] conejo pintado en canales 20-35, 25 ms por pixel");
+    }
+    delay(1000);
     return;
   }
   if (estabaPortadora) {                  // saliendo de un modo con portadora
