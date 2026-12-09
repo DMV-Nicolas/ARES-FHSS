@@ -169,7 +169,9 @@ static void bloqueo_escucha() {
     ultimoRefuerzo = millis();
     radio.startConstCarrier(RF24_PA_MAX, 76);
   }
-  display_bits(0b10111110 | ((millis() / 500) & 1));  // 6/g (a c d e f g) con punto parpadeando
+  // Muestra el canal que bloquea (76) con el punto parpadeando de actividad.
+  aplicar_patron(SEG_PINES, DIGITOS[7]);
+  aplicar_patron(SEG_PINES2, DIGITOS[6] | ((millis() / 500) & 1));
 }
 
 static void fijar_modo(Modo m) {
