@@ -110,6 +110,103 @@ def test_stats_after_the_reply_goes_to_the_event_not_the_queue():
     assert notified == [{"t": "stats", "tx": 1, "rx": 2, "lost": 0}]
 
 
+def test_hop_lines_go_to_the_on_hop_callback_even_during_a_transaction():
+    # "hop" nunca es respuesta de un comando: aunque haya una
+    # transaccion esperando, siempre es un evento del tablero
+    pending = ['{"t":"hop","ch":90}']
+    notified = []
+    seen = threading.Event()
+
+    def on_hop(message):
+        notified.append(message)
+        seen.set()
+
+    class FakeLink:
+        def read_line(self):
+            if pending:
+                return pending.pop(0)
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_hop=on_hop)
+    reader.expect_reply()  # transaccion armada igual
+    reader.start()
+    try:
+        assert seen.wait(2), "the hop line never reached the callback"
+    finally:
+        reader.stop()
+
+    assert notified == [{"t": "hop", "ch": 90}]
+
+
+def test_reply_with_matching_id_and_type_is_delivered():
+    class FakeLink:
+        def read_line(self):
+            return '{"t":"ok","id":7}'
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None)
+    reader.expect_reply(expected_types=("ok", "error"), transaction_id=7)
+    reader.start()
+    try:
+        reply = reader.wait_reply(timeout=2)
+    finally:
+        reader.stop()
+
+    assert reply == '{"t":"ok","id":7}'
+
+
+def test_reply_with_a_stale_id_is_never_the_next_transaction_reply():
+    # la respuesta tardia de una transaccion expirada trae el id viejo:
+    # el lector la descarta aunque el tipo matchee (cierre del TOCTOU)
+    notified = []
+
+    class FakeLink:
+        def read_line(self):
+            return '{"t":"ok","id":1}'
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None)
+    reader.expect_reply(expected_types=("ok", "error"), transaction_id=2)
+    reader.start()
+    try:
+        reply = reader.wait_reply(timeout=0.3)
+    finally:
+        reader.stop()
+
+    assert reply is None
+    assert notified == []
+
+
+def test_a_line_of_the_wrong_type_is_never_a_reply():
+    # una stats espontanea durante un tx no se come el "ok" del modulo:
+    # va al evento, y la transaccion sigue esperando su respuesta real
+    stats_seen = threading.Event()
+    notified = []
+
+    def on_stats(message):
+        notified.append(message)
+        stats_seen.set()
+
+    class FakeLink:
+        def __init__(self):
+            self.lines = ['{"t":"stats","tx":1,"rx":1,"lost":0}', '{"t":"ok","id":3}']
+
+        def read_line(self):
+            if self.lines:
+                return self.lines.pop(0)
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_stats=on_stats)
+    reader.expect_reply(expected_types=("ok", "error"), transaction_id=3)
+    reader.start()
+    try:
+        reply = reader.wait_reply(timeout=2)
+        assert stats_seen.wait(2), "the stats line never reached the event"
+    finally:
+        reader.stop()
+
+    assert reply == '{"t":"ok","id":3}'
+    assert notified == [{"t": "stats", "tx": 1, "rx": 1, "lost": 0}]
+
+
 def test_reader_skips_unexpected_lines_and_delivers_the_next_reply():
     # criterio #2: mientras el endpoint espera su "ok" pueden llegar
     # lineas entrantes ("rx"); el endpoint igual recibe su respuesta

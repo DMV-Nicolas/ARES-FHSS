@@ -28,11 +28,57 @@ class FakeSerialLink:
 
 def test_get_stats_writes_stats_command_and_returns_module_counters():
     serial = FakeSerialLink(
-        responses=['{"t":"stats","tx":12,"rx":10,"lost":2}']
+        responses=['{"t":"stats","tx":12,"rx":10,"lost":2,"id":1}']
     )
     with TestClient(create_app(serial)) as client:
         response = client.get("/api/stats")
 
         assert response.status_code == 200
         assert response.json() == {"tx": 12, "rx": 10, "lost": 2}
-        assert serial.written == ['{"t":"stats"}']
+        assert serial.written == ['{"t":"stats","id":1}']
+
+
+def test_get_stats_times_out_when_module_does_not_reply():
+    serial = FakeSerialLink()  # el modulo no responde nunca
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/stats")
+
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
+
+
+def test_get_stats_reports_module_garbage():
+    serial = FakeSerialLink(responses=["not-json-at-all"])
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/stats")
+
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Module sent an invalid response"
+
+
+def test_get_stats_never_accepts_a_foreign_line_as_reply():
+    # una respuesta de otro tipo no se entrega jamas como respuesta:
+    # la transaccion expira y el operador reintenta
+    serial = FakeSerialLink(responses=['{"t":"config","ch":76,"pa":"max","dr":"250k"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/stats")
+
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
+
+
+def test_get_stats_reports_serial_error():
+    class DeadSerial:
+        def write_line(self, line):
+            import serial as pyserial
+
+            raise pyserial.SerialException("boom")
+
+        def read_line(self):
+            return None
+
+    with TestClient(create_app(DeadSerial())) as client:
+        response = client.get("/api/stats")
+
+        assert response.status_code == 503
+        assert response.json()["detail"].startswith("Serial error:")

@@ -1,9 +1,7 @@
-import asyncio
 import json
 
-import serial
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 # Rangos validos de la nRF24L01+ (RF24 library): 125 canales, 4 niveles
 # de potencia y 3 tasas de datos; el firmware valida lo mismo de su lado.
@@ -12,14 +10,8 @@ MAX_CHANNEL = 125
 POWER_LEVELS = ("min", "low", "high", "max")
 DATA_RATES = ("250k", "1m", "2m")
 
-# Tiempo maximo de espera por la respuesta del modulo, igual que en send.
-REPLY_TIMEOUT_S = 2
-
-
-def create_radio_router(serial_link, reader, serial_transaction):
+def create_radio_router(transact):
     router = APIRouter()
-    # el lock lo crea create_app y lo comparten send y radio: ningun
-    # comando puede intercalarse en el puerto serial
 
     class RadioConfig(BaseModel):
         ch: int
@@ -111,19 +103,16 @@ def create_radio_router(serial_link, reader, serial_transaction):
                 )
             return value
 
-    async def transact(write_payload):
-        """Escribe un comando y devuelve su linea de respuesta (o None)."""
-        loop = asyncio.get_running_loop()
-        try:
-            async with serial_transaction:
-                reader.expect_reply()
-                await loop.run_in_executor(None, serial_link.write_line, write_payload)
-                return await loop.run_in_executor(
-                    None, reader.wait_reply, REPLY_TIMEOUT_S
-                )
-        except serial.SerialException as error:
-            reader.cancel_expect()  # el write fallo: no dejar la cola armada
-            raise HTTPException(status_code=503, detail=f"Serial error: {error}")
+        @model_validator(mode="after")
+        def hop_parameters_come_together(self):
+            # el firmware exige seed, m y thop juntos: rechazar un combo
+            # parcial aqui, antes de tocar el puerto (criterio del proyecto)
+            hop = (self.seed, self.m, self.thop)
+            if any(v is not None for v in hop) and not all(
+                v is not None for v in hop
+            ):
+                raise ValueError("seed, m and thop must be set together")
+            return self
 
     def reply_or_raise(response_line, expected_type=None):
         if response_line is None:
@@ -146,16 +135,25 @@ def create_radio_router(serial_link, reader, serial_transaction):
 
     @router.get("/api/radio/config")
     async def get_radio_config():
-        reply = reply_or_raise(await transact('{"t":"config"}'), "config")
-        return {key: value for key, value in reply.items() if key != "t"}
+        reply = reply_or_raise(
+            await transact({"t": "config"}, expected_types=("config", "error")),
+            "config",
+        )
+        # el id es del eco de la transaccion, no es config del modulo
+        return {
+            key: value
+            for key, value in reply.items()
+            if key not in ("t", "id")
+        }
 
     @router.post("/api/radio/config")
     async def set_radio_config(config: RadioConfig):
-        payload = json.dumps(
-            {"t": "config", "ch": config.ch, "pa": config.pa, "dr": config.dr},
-            separators=(",", ":"),
+        reply = reply_or_raise(
+            await transact(
+                {"t": "config", "ch": config.ch, "pa": config.pa, "dr": config.dr},
+                expected_types=("ok", "error"),
+            )
         )
-        reply = reply_or_raise(await transact(payload))
         if reply.get("t") != "ok":
             message = "Module rejected the configuration"
             module_detail = reply.get("detail")
@@ -166,22 +164,33 @@ def create_radio_router(serial_link, reader, serial_transaction):
 
     @router.get("/api/fhss/config")
     async def get_fhss_config():
-        reply = reply_or_raise(await transact('{"t":"fhss"}'), "fhss")
-        return {key: value for key, value in reply.items() if key != "t"}
+        reply = reply_or_raise(
+            await transact({"t": "fhss"}, expected_types=("fhss", "error")),
+            "fhss",
+        )
+        # el id es del eco de la transaccion, no es config del modulo
+        return {
+            key: value
+            for key, value in reply.items()
+            if key not in ("t", "id")
+        }
 
     @router.post("/api/fhss/config")
     async def set_fhss_config(config: FhssConfig):
-        payload = json.dumps(
-            {key: value for key, value in {
+        fields = {
+            key: value
+            for key, value in {
                 "t": "fhss",
                 "seed": config.seed,
                 "m": config.m,
                 "thop": config.thop,
                 "mode": config.mode,
-            }.items() if value is not None},
-            separators=(",", ":"),
+            }.items()
+            if value is not None
+        }
+        reply = reply_or_raise(
+            await transact(fields, expected_types=("ok", "error"))
         )
-        reply = reply_or_raise(await transact(payload))
         if reply.get("t") != "ok":
             message = "Module rejected the FHSS configuration"
             module_detail = reply.get("detail")

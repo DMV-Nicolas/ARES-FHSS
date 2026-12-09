@@ -77,6 +77,60 @@ def test_web_page_shows_a_live_stats_panel_with_pdr():
     assert "/api/stats" in response.text
 
 
+def test_web_page_dashboard_shows_ber_throughput_and_hop_channel():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="stats-ber"' in response.text
+    assert 'id="stats-ber-prbs"' in response.text
+    assert 'id="stats-bad"' in response.text
+    assert 'id="stats-throughput"' in response.text
+    assert 'id="hop-channel"' in response.text
+
+
+def test_web_page_has_a_theory_section_with_calculators():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    # Shannon-Hartley
+    assert 'id="th-sh-b"' in response.text
+    assert 'id="th-sh-snr"' in response.text
+    assert 'id="th-sh-out"' in response.text
+    # ganancia de procesamiento Gp = 10 log10(M)
+    assert 'id="th-gp-m"' in response.text
+    assert 'id="th-gp-out"' in response.text
+    # probabilidad de colision Pcol = 1/M
+    assert 'id="th-pc-m"' in response.text
+    assert 'id="th-pc-out"' in response.text
+
+
+def test_web_page_keeps_a_message_history_in_local_storage():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="history-list"' in response.text
+    assert 'id="history-clear"' in response.text
+    # el historial sobrevive la recarga de la pagina
+    assert "localStorage" in response.text
+
+
+def test_web_page_has_a_prbs_benchmark_toggle():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="prbs-toggle"' in response.text
+    # el toggle llama al endpoint del benchmark
+    assert "/api/prbs" in response.text
+
+
 def test_web_page_has_an_incoming_messages_list():
     client = TestClient(create_app(FakeSerialLink()))
 

@@ -6,6 +6,36 @@ from fastapi.testclient import TestClient
 from app import create_app
 
 
+def test_websocket_broadcasts_hop_channel_updates():
+    release = threading.Event()
+
+    class FakeLink:
+        def __init__(self):
+            self.sent = False
+
+        def read_line(self):
+            # el modulo anuncia cada cambio de canal (story #10)
+            if release.is_set() and not self.sent:
+                self.sent = True
+                return '{"t":"hop","ch":90}'
+            time.sleep(0.01)
+            return None
+
+    with TestClient(create_app(FakeLink())) as client:
+        with client.websocket_connect("/ws") as ws:
+            result = {}
+            receiver = threading.Thread(
+                target=lambda: result.setdefault("message", ws.receive_json()),
+                daemon=True,
+            )
+            receiver.start()
+            release.set()
+            receiver.join(2)
+
+    assert "message" in result, "no hop update arrived over the websocket"
+    assert result["message"] == {"t": "hop", "ch": 90}
+
+
 def test_websocket_broadcasts_module_stats():
     release = threading.Event()
 

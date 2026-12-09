@@ -11,6 +11,7 @@ from metrics.router import create_metrics_router
 from radio.router import create_radio_router
 from send.router import create_send_router
 from serial_reader import SerialReader
+from serial_transaction import create_serial_transact
 
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -43,8 +44,12 @@ def create_app(serial_link):
         # contadores del modulo: salen tal cual por el websocket
         run_coroutine_threadsafe(broadcast(message), loop_holder["loop"])
 
+    def on_hop(message):
+        # canal de salto del modulo: sale tal cual por el websocket
+        run_coroutine_threadsafe(broadcast(message), loop_holder["loop"])
+
     loop_holder = {"loop": None}
-    reader = SerialReader(serial_link, on_rx=on_rx, on_stats=on_stats)
+    reader = SerialReader(serial_link, on_rx=on_rx, on_stats=on_stats, on_hop=on_hop)
     # lock compartido por todos los endpoints que hablan por serial
     serial_transaction = asyncio.Lock()
 
@@ -54,9 +59,13 @@ def create_app(serial_link):
     def index():
         return FileResponse(WEB_DIR / "index.html")
 
-    app.include_router(create_send_router(serial_link, reader, broadcast, serial_transaction))
-    app.include_router(create_radio_router(serial_link, reader, serial_transaction))
-    app.include_router(create_metrics_router(serial_link, reader, serial_transaction))
+    # una sola transaccion serial compartida: ningun comando puede
+    # intercalarse en el puerto ni quedarse con la respuesta de otro
+    transact = create_serial_transact(serial_link, reader, serial_transaction)
+
+    app.include_router(create_send_router(broadcast, transact))
+    app.include_router(create_radio_router(transact))
+    app.include_router(create_metrics_router(transact))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):

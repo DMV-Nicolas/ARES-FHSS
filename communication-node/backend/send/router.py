@@ -1,24 +1,22 @@
-import asyncio
 import json
 
-import serial
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 # Trama de 16 bytes: 5 de encabezado dejan 11 para el texto (en bytes).
 MAX_TEXT_BYTES = 11
 
-# Tiempo maximo de espera por la respuesta del modulo. El lector de fondo
-# es quien lee el puerto; aqui solo se espera en su cola de respuestas.
-REPLY_TIMEOUT_S = 2
-
 
 class SendRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1)
 
     @field_validator("text")
     @classmethod
     def fits_in_frame(cls, value):
+        if any(ord(c) < 0x20 for c in value):
+            # json.dumps los escaparia y el parser naive del firmware
+            # los transmitiria literales: corrupcion o 502 confuso
+            raise ValueError("text must not contain control characters")
         if '"' in value or "\\" in value:
             raise ValueError(
                 "text must not contain quotes or backslashes "
@@ -31,29 +29,14 @@ class SendRequest(BaseModel):
         return value
 
 
-def create_send_router(serial_link, reader, broadcast, serial_transaction):
+def create_send_router(broadcast, transact):
     router = APIRouter()
 
     @router.post("/api/send")
     async def send(request: SendRequest):
-        loop = asyncio.get_running_loop()
-        try:
-            async with serial_transaction:
-                reader.expect_reply()
-                await loop.run_in_executor(
-                    None, serial_link.write_line,
-                    json.dumps(
-                        {"t": "tx", "text": request.text},
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    ),
-                )
-                response_line = await loop.run_in_executor(
-                    None, reader.wait_reply, REPLY_TIMEOUT_S
-                )
-        except serial.SerialException as error:
-            reader.cancel_expect()  # el write fallo: no dejar la cola armada
-            raise HTTPException(status_code=503, detail=f"Serial error: {error}")
+        response_line = await transact(
+            {"t": "tx", "text": request.text}, expected_types=("ok", "error")
+        )
         if response_line is None:
             raise HTTPException(
                 status_code=504, detail="Module did not respond in time"

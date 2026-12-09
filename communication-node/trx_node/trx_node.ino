@@ -20,12 +20,18 @@
  *        {"t":"config","ch":90,"pa":"low","dr":"1m"}  <- apply new values
  *        {"t":"fhss"}                                 <- report current FHSS params
  *        {"t":"fhss","seed":1234,"m":20,"thop":250}   <- apply new values
- *   Out: {"t":"ok"}  |  {"t":"error","detail":"..."}
+ *        {"t":"prbs","on":1}                          <- benchmark PRBS on/off
+ *        {"t":"stats"}                                <- report link counters
+ *   Out: {"t":"ok","id":N}  |  {"t":"error","detail":"...","id":N}
+ *        (every reply echoes the command's transaction id when present)
  *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
- *        {"t":"stats","tx":12,"rx":10,"lost":2}  <- unsolicited, after tx/rx
- *        {"t":"config","ch":76,"pa":"max","dr":"250k"}  <- current values
- *        {"t":"fhss","seed":1,"m":20,"thop":250,"mode":"off"}  <- current FHSS
- *        {"t":"stats","tx":12,"rx":10,"lost":2}  <- reply to {"t":"stats"}
+ *        {"t":"stats","tx":12,"rx":10,"lost":2,"fix":0,"bits":168,
+ *         "bad":0,"pbits":176,"perr":0,"plost":0}   <- unsolicited, after tx/rx
+ *        {"t":"hop","ch":76}                <- unsolicited, on each channel change
+ *        {"t":"config","ch":76,"pa":"max","dr":"250k","id":N}  <- current values
+ *        {"t":"fhss","seed":1,"m":20,"thop":250,"mode":"off","id":N}
+ *        {"t":"stats",...}  <- reply to {"t":"stats"}
+ *        {"t":"stats",...}  <- reply to {"t":"stats"}
  *
  * FHSS (stories #4/#5): both nodes share seed, M and T_hop. A 16-bit
  * Galois LFSR (taps 16,14,13,11, mask 0xB400, period 65535) seeded with
@@ -34,10 +40,15 @@
  *
  * Rendezvous (no dedicated control channel):
  *   - Unlocked (no contact yet): the node scans the sequence, dwelling
- *     2*T_hop per channel split in 4 sub-slots, and sends an unsynced
- *     'S' beacon (frame[4]=1, seq = its scan index) in one RANDOM
- *     sub-slot per dwell; randomness decorrelates two nodes that happen
- *     to align, otherwise their beacons would collide forever.
+ *     alternately 2*T_hop and 1*T_hop per channel (one rate per full
+ *     pass, random start parity), split in 4 sub-slots, and sends an
+ *     unsynced 'S' beacon (frame[4]=1, seq = its scan index) in one
+ *     RANDOM sub-slot per dwell. The alternating rate makes the index
+ *     offset between two unlocked scanners sweep until they cross (a
+ *     constant rate would freeze the offset forever, and the table is a
+ *     permutation: different index = different channel = never heard);
+ *     the random sub-slot decorrelates the beacons once both nodes are
+ *     on the same channel.
  *   - A node hearing any 'S' while unlocked locks to it: anchor = now,
  *     hop index = frame seq, and answers ONE anchor-reply 'S'
  *     (frame[4]=2) on the same channel. The original beacon sender
@@ -74,13 +85,33 @@
  * flight reconcile themselves. 'S'/'C' frames are control: they do not
  * count as packets sent or received.
  *
+ * PRBS benchmark (story #9): with prbs on, the node transmits 'P'
+ * frames carrying 176 bits of the shared 16-bit LFSR stream (seed =
+ * the FHSS seed), one block per hop in FHSS or every 10 ms on the
+ * fixed channel. Blocks are SELF-LOCATING: the bits of block index i
+ * are always stream[i*176..+176), so the receiver regenerates the
+ * expected bits from the index alone - a transmitter restart, a late
+ * start or a corrupted index only spoil that one block, never the
+ * measurement. ANY 'P' received (locked or fixed) is compared bit by
+ * bit and feeds the exact BER counters pbits/perr/plost. Index gaps
+ * (delta > 1, up to 128) count lost blocks; delta == 0 is the index
+ * cycle wrap and delta > 128 is treated as a transmitter restart
+ * (neither counts fake losses). Only ONE node should have prbs on:
+ * both transmitting collides (half duplex). 'P' frames do not feed the
+ * message counters (tx/rx/lost) nor the echo, and the stats line is
+ * throttled to one every 500 ms (a stats line per received block at
+ * the fixed-channel pace would exceed the serial bandwidth).
+ *
 
  * Radio config is not persisted: on reset the module returns to the
  * setup() values (story #3 out of scope). Both operators must set the
  * same values on their nodes for the link to keep working.
  *
- * Frame (16 bytes): version, sequence number (mod 256), sync id, type,
- * text length, then up to 11 bytes of text zero-padded.
+ * Frame 'M' v2 (27 bytes, story #8): version, seq, sync id, type, then
+ * the FEC payload: length of the encoded block (21), the Hamming(7,4)
+ * encoding of [text length + up to 11 text bytes] (21 bytes), and a
+ * CRC-8 over the encoded block. 'S'/'C' keep the raw layout and are
+ * zero-padded to the same 27-byte size (single static payload size).
  *
  * Compile:  arduino-cli compile --fqbn esp32:esp32:esp32 communication-node/trx_node
  * Upload:   arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 communication-node/trx_node
@@ -96,21 +127,62 @@ const uint8_t PIN_CSN = 5;
 const uint8_t DIRECCION[] = "NODO1";
 const uint8_t CANAL = 76;
 
-const uint8_t FRAME_SIZE = 16;
-const uint8_t TEXT_SIZE = 11;  // 16-byte frame minus 5 header bytes
-const uint8_t PROTOCOL_VERSION = 1;
+const uint8_t FRAME_SIZE = 27;   // 'M' v2 (story #8); 'S'/'C' quedan padded
+const uint8_t TEXT_SIZE = 11;    // bytes de texto dentro del payload FEC
+const uint8_t PROTOCOL_VERSION = 2;  // v2: FEC+CRC (una v1 vieja es rechazada)
 const uint8_t SYNC_ID = 0x42;  // shared id, must match on both nodes
+
+#include "fec.h"  // Hamming(7,4) + CRC-8, testada aparte (tests/test_fec.cpp)
+#include "prbs.h"  // stream PRBS del benchmark, testada aparte (tests/test_prbs.cpp)
 
 RF24 radio(PIN_CE, PIN_CSN);
 uint8_t sequence_number = 0;
 
+// Transaction id of the command being handled: every reply echoes it so
+// the backend can match reply and transaction by id, not by timing.
+unsigned int command_id = 0;
+
+// Bench build marker: printed in the banner so the operator can confirm
+// which build is flashed on each module (rendezvous debugging).
+const char* BUILD_TAG = "r7-scanalt";
+
+// TEMPORARY bench debug (remove after validation): rendezvous events.
+void debug_event(const char* event, int index) {
+    Serial.print("{\"t\":\"dbg\",\"e\":\"");
+    Serial.print(event);
+    Serial.print("\",\"i\":");
+    Serial.print(index);
+    Serial.println("}");
+}
+
 // Link counters (story #7), since boot, not persisted. "lost" is what
-// counter echoes reported as sent-but-not-received by the peer.
+// counter echoes reported as sent-but-not-received by the peer. Story
+// #8 adds the BER inputs: "fix" = bits corrected by the FEC, "bits" =
+// codeword bits of recovered frames, "bad" = unrecoverable frames.
 uint32_t stat_tx = 0;
 uint32_t stat_rx = 0;
 uint32_t stat_lost = 0;
+uint32_t stat_fix = 0;
+uint32_t stat_bits = 0;
+uint32_t stat_bad = 0;
 uint32_t peer_rx_at_last_echo = 0;
 uint32_t peer_rx_offset = 0;  // conteo virtual acumulado tras reinicios
+
+// PRBS benchmark (story #9). pbits/perr measure the raw channel BER
+// (no FEC on 'P' frames); plost counts blocks whose index jumped.
+const uint8_t PRBS_PAYLOAD = 22;  // 176 bits per block
+const unsigned long PRBS_INTERVAL_MS = 10;  // fixed-channel pace
+bool prbs_on = false;
+uint16_t prbs_tx_state = 0;  // stream position = prbs_tx_block * 176 bits
+uint8_t prbs_tx_block = 0;
+bool prbs_rx_synced = false;
+uint16_t prbs_rx_state = 0;  // stream position = prbs_rx_block * 176 bits
+uint8_t prbs_rx_block = 0;
+uint32_t stat_pbits = 0;
+uint32_t stat_perr = 0;
+uint32_t stat_plost = 0;
+unsigned long next_prbs_at = 0;
+unsigned long last_prbs_stats_at = 0;
 
 // Current radio config: what GET config reports. The radio itself is
 // reconfigured in place; these are only for the report.
@@ -130,7 +202,7 @@ int fhss_thop_ms = 250;
 const uint16_t LFSR_MASK = 0xB400;  // x^16+x^14+x^13+x^11+1, maximal
 const uint8_t SCAN_SUBSLOTS = 4;    // 2*T_hop dwell split in sub-slots
 const uint8_t HOP_SYNC_EVERY = 8;   // boundary beacon every N hops
-// Estimated airtime + turnaround of one 16-byte frame at 250 kbps; the
+// Estimated airtime + turnaround of one 27-byte frame at 250 kbps; the
 // drift correction subtracts it from every arrival time (tunable).
 const unsigned long TX_LATENCY_MS = 2;
 
@@ -142,11 +214,21 @@ int hop_index = 0;
 unsigned long next_hop_at = 0;
 int scan_subslot = 0;
 int scan_slot = 0;
+bool scan_pass_slow = true;
 unsigned long subslot_end_at = 0;
 String pending_text = "";
 bool has_pending_text = false;
 String outgoing_text = "";
 bool has_outgoing_text = false;
+
+// Recovery (review phase 1): a locked node that stops hearing ANY valid
+// frame for this long re-scans, because a lost hop index cannot be
+// re-adopted (the hop table is a permutation: hearing a frame already
+// implies the index matched).
+const unsigned long SILENCE_WATCHDOG_MS = 5000;
+unsigned long last_rx_at = 0;
+bool beacon_retry_pending = false;
+unsigned long beacon_retry_at = 0;
 
 bool is_tx_command(const String& line) {
     return line.indexOf("\"t\":\"tx\"") >= 0;
@@ -162,6 +244,10 @@ bool is_fhss_command(const String& line) {
 
 bool is_stats_command(const String& line) {
     return line.indexOf("\"t\":\"stats\"") >= 0;
+}
+
+bool is_prbs_command(const String& line) {
+    return line.indexOf("\"t\":\"prbs\"") >= 0;
 }
 
 // Minimal extraction of the "text":"..." value. The walking skeleton
@@ -181,10 +267,19 @@ String extract_text(const String& line) {
 }
 
 void reply(const char* json) {
-    Serial.println(json);
+    reply(String(json));
 }
 
 void reply(const String& json) {
+    // el eco del id solo si el comando lo trajo: por el monitor serial
+    // sin id las respuestas quedan como siempre
+    if (command_id > 0) {
+        String echoed = json;
+        echoed.remove(echoed.length() - 1);  // el '}' final
+        echoed += ",\"id\":" + String(command_id) + "}";
+        Serial.println(echoed);
+        return;
+    }
     Serial.println(json);
 }
 
@@ -219,7 +314,13 @@ int extract_int(const String& line, const char* key) {
         start++;
     }
     int value = 0;
+    int digits = 0;
     while (isDigit(line.charAt(start))) {
+        // cap de digitos: un literal enorme haria wrap del int32 y
+        // podria pasar la validacion (ej. seed 4294967301 -> 5)
+        if (++digits > 9) {
+            break;
+        }
         value = value * 10 + (line.charAt(start) - '0');
         start++;
     }
@@ -227,15 +328,43 @@ int extract_int(const String& line, const char* key) {
 }
 
 // Shared by the fixed-channel receive() and the FHSS receive_fhss():
-// prints the incoming message as a serial line (stories #1/#2 format).
+// decodes the 'M' v2 payload (FEC + CRC, story #8) and prints the
+// incoming message as a serial line (stories #1/#2 format).
 void deliver_message(const uint8_t* frame) {
-    uint8_t length = frame[4];
-    if (length > TEXT_SIZE) {
+    if (frame[4] != FEC_OUT_BYTES) {
+        stat_bad++;  // largo imposible en el byte fuera del bloque FEC
+        return;
+    }
+    uint8_t decoded[FEC_IN_BYTES];
+    uint32_t fixed = 0;
+    if (fec_decode(&frame[5], FEC_OUT_BYTES, decoded, &fixed) < 0) {
+        stat_bad++;  // inalcanzable con la constante actual, pero barato
         return;
     }
 
+    bool crc_ok = crc8(&frame[5], FEC_OUT_BYTES) == frame[26];
+    if (!crc_ok) {
+        // the correction must re-encode to a block consistent with the
+        // CRC: otherwise the frame is unrecoverable and gets dropped
+        uint8_t reencoded[FEC_OUT_BYTES];
+        fec_encode(decoded, FEC_IN_BYTES, reencoded);
+        if (crc8(reencoded, FEC_OUT_BYTES) != frame[26]) {
+            stat_bad++;
+            return;
+        }
+    }
+
+    uint8_t length = decoded[0];
+    if (length > TEXT_SIZE) {
+        stat_bad++;  // recovered but with an impossible length: garbage
+        return;
+    }
+    // only truly delivered frames feed the BER counters (#10 board)
+    stat_fix += fixed;
+    stat_bits += (uint32_t)FEC_OUT_BYTES * 8;
+
     char text[TEXT_SIZE + 1] = {0};
-    memcpy(text, &frame[5], length);
+    memcpy(text, &decoded[1], length);
 
     stat_rx++;
     Serial.print("{\"t\":\"rx\",\"seq\":");
@@ -244,21 +373,38 @@ void deliver_message(const uint8_t* frame) {
     Serial.print(text);
     Serial.println("\"}");
 
-    // eco del receptor con los contadores actualizados (story #7);
-    // desalineado no hay a quien responderle
+    // counter echo with the updated counters (story #7); unlocked there
+    // is nobody to answer to
     if (!fhss_on || locked) {
         send_counters();
     }
-    print_stats();
+    print_stats(0);
 }
 
-void print_stats() {
+void print_stats(unsigned int id) {
     Serial.print("{\"t\":\"stats\",\"tx\":");
     Serial.print(stat_tx);
     Serial.print(",\"rx\":");
     Serial.print(stat_rx);
     Serial.print(",\"lost\":");
     Serial.print(stat_lost);
+    Serial.print(",\"fix\":");
+    Serial.print(stat_fix);
+    Serial.print(",\"bits\":");
+    Serial.print(stat_bits);
+    Serial.print(",\"bad\":");
+    Serial.print(stat_bad);
+    Serial.print(",\"pbits\":");
+    Serial.print(stat_pbits);
+    Serial.print(",\"perr\":");
+    Serial.print(stat_perr);
+    Serial.print(",\"plost\":");
+    Serial.print(stat_plost);
+    if (id > 0) {
+        // eco del id en la respuesta al comando {"t":"stats"}
+        Serial.print(",\"id\":");
+        Serial.print(id);
+    }
     Serial.println("}");
 }
 
@@ -275,6 +421,9 @@ void send_counters() {
     frame[6] = (stat_rx >> 8) & 0xFF;
     frame[7] = (stat_rx >> 16) & 0xFF;
     frame[8] = (stat_rx >> 24) & 0xFF;
+    // CRC del contador: un eco corrupto no debe corromper la medicion
+    // de perdidos (el offset virtual nunca decreceria)
+    frame[26] = crc8(&frame[5], 4);
     radio.stopListening();
     radio.write(frame, FRAME_SIZE);
     radio.startListening();
@@ -283,6 +432,9 @@ void send_counters() {
 // Recibe una trama 'C' del par y recalcula los perdidos propios por
 // conteo absoluto (ver encabezado).
 void update_loss_from_echo(const uint8_t* frame) {
+    if (frame[4] != 4 || crc8(&frame[5], 4) != frame[26]) {
+        return;  // eco corrupto: se ignora, no ensucia la medicion
+    }
     uint32_t peer_rx = (uint32_t)frame[5] | ((uint32_t)frame[6] << 8) |
                        ((uint32_t)frame[7] << 16) | ((uint32_t)frame[8] << 24);
     if (peer_rx < peer_rx_at_last_echo) {
@@ -315,23 +467,33 @@ void receive() {
         update_loss_from_echo(frame);
         return;
     }
+    if (frame[3] == 'P') {
+        handle_prbs_frame(frame);  // canal fijo: siempre comparar
+        return;
+    }
     if (frame[3] != 'M') {
         return;
     }
     deliver_message(frame);
 }
 
-// Transmits one 'M' frame; the caller owns the serial reply. Returns
-// what radio.write said (with Auto-ACK off it does not confirm
+// Transmits one 'M' frame v2: the payload (text length + text) is
+// Hamming-encoded and CRC-stamped; the caller owns the serial reply.
+// Returns what radio.write said (with Auto-ACK off it does not confirm
 // delivery). Counters count the attempt either way.
 bool transmit(const String& text) {
+    uint8_t payload[FEC_IN_BYTES] = {0};
+    payload[0] = text.length();
+    memcpy(&payload[1], text.c_str(), text.length());
+
     uint8_t frame[FRAME_SIZE] = {0};
     frame[0] = PROTOCOL_VERSION;
     frame[1] = sequence_number++;
     frame[2] = SYNC_ID;
     frame[3] = 'M';  // message
-    frame[4] = text.length();
-    memcpy(&frame[5], text.c_str(), text.length());
+    frame[4] = FEC_OUT_BYTES;
+    fec_encode(payload, FEC_IN_BYTES, &frame[5]);
+    frame[26] = crc8(&frame[5], FEC_OUT_BYTES);
 
     radio.stopListening();   // la radio solo transmite o escucha, no ambas
     bool sent = radio.write(frame, FRAME_SIZE);
@@ -354,6 +516,150 @@ int dr_to_rate(const String& name) {
     if (name == "1m") return RF24_1MBPS;
     if (name == "2m") return RF24_2MBPS;
     return -1;
+}
+
+// ---- PRBS benchmark (story #9) ----
+
+// Stream position of block index i (see prbs.h): seed advanced by
+// i*176 bits. The shared implementation lives in prbs.h so the native
+// tests can pin the self-locating invariant.
+uint16_t prbs_block_state(uint8_t index) {
+    return prbs_block_state((uint16_t)fhss_seed, index, PRBS_PAYLOAD * 8);
+}
+
+uint32_t count_bit_errors(const uint8_t* expected, const uint8_t* received) {
+    uint32_t errors = 0;
+    for (int i = 0; i < PRBS_PAYLOAD; i++) {
+        uint8_t diff = expected[i] ^ received[i];
+        while (diff) {
+            errors += diff & 1;
+            diff >>= 1;
+        }
+    }
+    return errors;
+}
+
+void send_prbs() {
+    uint8_t frame[FRAME_SIZE] = {0};
+    frame[0] = PROTOCOL_VERSION;
+    frame[1] = prbs_tx_block;
+    frame[2] = SYNC_ID;
+    frame[3] = 'P';
+    frame[4] = PRBS_PAYLOAD;
+    prbs_fill(prbs_tx_state, &frame[5], PRBS_PAYLOAD);
+    // avanza al proximo bloque; al envolver el indice, el stream
+    // auto-localizado vuelve a la semilla (el bloque 0 siempre es el
+    // inicio del stream)
+    for (int i = 0; i < PRBS_PAYLOAD * 8; i++) {
+        (void)prbs_next_bit(&prbs_tx_state);
+    }
+    prbs_tx_block++;
+    if (prbs_tx_block == 0) {
+        prbs_tx_state = (uint16_t)fhss_seed;
+    }
+    radio.stopListening();
+    radio.write(frame, FRAME_SIZE);
+    radio.startListening();
+}
+
+// Compara un bloque 'P' recibido contra el stream regenerado y alimenta
+// el BER exacto del canal (sin FEC: los errores que ve son del aire).
+void handle_prbs_frame(const uint8_t* frame) {
+    if (frame[4] != PRBS_PAYLOAD) {
+        return;
+    }
+    uint8_t index = frame[1];
+    uint16_t block_state;
+    if (index == 0) {
+        // bloque 0: siempre el inicio del stream (vuelta de ciclo o
+        // reinicio del emisor, da igual: los bits son los mismos)
+        block_state = (uint16_t)fhss_seed;
+    } else if (prbs_rx_synced) {
+        uint8_t delta = (uint8_t)(index - prbs_rx_block);
+        bool continuous = delta >= 1 && delta <= 128 &&
+                          (uint16_t)prbs_rx_block + delta <= 255;
+        if (continuous) {
+            // el stream no se corta: avanza incrementalmente desde el
+            // ultimo bloque en vez de regenerar desde la semilla
+            block_state = prbs_rx_state;
+            for (uint32_t i = 0; i < (uint32_t)delta * PRBS_PAYLOAD * 8; i++) {
+                (void)prbs_next_bit(&block_state);
+            }
+        } else {
+            block_state = prbs_block_state(index);
+        }
+    } else {
+        block_state = prbs_block_state(index);
+    }
+
+    uint8_t expected[PRBS_PAYLOAD];
+    prbs_fill(block_state, expected, PRBS_PAYLOAD);
+    uint32_t errors = count_bit_errors(expected, &frame[5]);
+    if (errors * 2 > (uint32_t)PRBS_PAYLOAD * 8) {
+        // mas de la mitad del payload errado: el sospechoso es el byte
+        // de indice (un bit errado ahi genera ~93 de 176 errores), el
+        // bloque real es el vecino
+        uint8_t candidates[2] = {(uint8_t)(index + 1), (uint8_t)(index - 1)};
+        for (int k = 0; k < 2; k++) {
+            uint8_t alt[PRBS_PAYLOAD];
+            prbs_fill(prbs_block_state(candidates[k]), alt, PRBS_PAYLOAD);
+            uint32_t alt_errors = count_bit_errors(alt, &frame[5]);
+            if (alt_errors < errors) {
+                index = candidates[k];
+                errors = alt_errors;
+                memcpy(expected, alt, PRBS_PAYLOAD);
+                block_state = (index == 0) ? (uint16_t)fhss_seed
+                                           : prbs_block_state(index);
+            }
+        }
+    }
+
+    if (prbs_rx_synced) {
+        uint8_t delta = (uint8_t)(index - prbs_rx_block);
+        if (delta > 1 && delta <= 128 && index != 0) {
+            stat_plost += delta - 1;  // bloques perdidos en el aire
+        }
+        // index == 0: vuelta de ciclo o reinicio del emisor (y una
+        // perdida que cae en 0); ninguno cuenta perdidos falsos
+    }
+    prbs_rx_synced = true;
+    prbs_rx_block = index;
+    // deja el estado incremental listo para el bloque siguiente
+    prbs_rx_state = block_state;
+    for (int i = 0; i < PRBS_PAYLOAD * 8; i++) {
+        (void)prbs_next_bit(&prbs_rx_state);
+    }
+
+    stat_pbits += (uint32_t)PRBS_PAYLOAD * 8;
+    stat_perr += errors;
+    // stats limitadas: a ritmo de canal fijo llegan ~100 bloques/s y el
+    // serial no da el ancho de banda para una linea por bloque
+    unsigned long now = millis();
+    if (now - last_prbs_stats_at >= 500) {
+        print_stats(0);
+        last_prbs_stats_at = now;
+    }
+}
+
+void handle_prbs_command(const String& line) {
+    bool has_on = line.indexOf("\"on\":") >= 0;
+    if (!has_on) {
+        reply("{\"t\":\"error\",\"detail\":\"prbs needs on\"}");
+        return;
+    }
+    int on = extract_int(line, "on");
+    prbs_on = on != 0;
+    if (prbs_on) {
+        // block 0 = first 176 bits from the seed
+        prbs_tx_block = 0;
+        prbs_tx_state = (uint16_t)fhss_seed;
+        next_prbs_at = millis();
+    } else {
+        // sin benchmark: el receptor arranca de cero en el proximo on
+        prbs_rx_synced = false;
+        prbs_rx_block = 0;
+    }
+    reply("{\"t\":\"ok\"}");
 }
 
 void handle_config(const String& line) {
@@ -393,9 +699,14 @@ void handle_config(const String& line) {
         return;
     }
 
-    // apply on the fly: no ESP32 restart, back to listening (criterion #2)
+    // apply on the fly: no ESP32 restart, back to listening (criterion #2).
+    // With FHSS on, the channel belongs to the hop engine: skipping
+    // setChannel keeps the node on its current hop; the new fixed channel
+    // takes over when FHSS is turned off
     radio.stopListening();
-    radio.setChannel(ch);
+    if (!fhss_on) {
+        radio.setChannel(ch);
+    }
     radio.setDataRate((rf24_datarate_e)dr_rate);
     radio.setPALevel((rf24_pa_dbm_e)pa_level);
     radio.openWritingPipe(DIRECCION);
@@ -433,6 +744,14 @@ void tune_channel(uint8_t channel) {
     radio.startListening();
 }
 
+// Board line (story #10): the current channel of THIS node, emitted on
+// every channel change so the web shows the hop live.
+void report_hop(uint8_t channel) {
+    Serial.print("{\"t\":\"hop\",\"ch\":");
+    Serial.print(channel);
+    Serial.println("}");
+}
+
 // 'S' frame: seq carries the sender's hop index; frame[4] is the kind:
 // 0 = boundary beacon (locked, at hop start), 1 = scanner beacon
 // (unlocked, mid-dwell), 2 = anchor reply (unlocked -> locked).
@@ -461,9 +780,14 @@ void flush_pending_text() {
 
 // Adopt a peer's sequence position: anchor = now, index = its index.
 void lock_to(int index) {
+    bool was_locked = locked;
     locked = true;
     hop_index = index % hop_count;
     tune_channel(hop_table[hop_index]);
+    last_rx_at = millis();
+    if (!was_locked) {
+        debug_event("locked", hop_index);  // TEMPORARY bench debug
+    }
     unsigned long now = millis();
     // la llegada marco el borde del emisor (o su anclaje): el nuestro
     // arranca desde ese instante, compensando la latencia estimada
@@ -482,6 +806,9 @@ void correct_drift(unsigned long now) {
     long sender_boundary = (long)(now - TX_LATENCY_MS);
     long our_boundary = (long)(next_hop_at - fhss_thop_ms);
     long error = sender_boundary - our_boundary;
+    if (labs(error) > (long)fhss_thop_ms) {
+        return;  // imposible en regimen: solo el wrap de millis() llega aca
+    }
     // correccion proporcional (mitad del error), acotada a +-T_hop/4:
     // sigue la deriva del cristal sin tragarse el jitter de llegada
     long nudge = error / 2;
@@ -500,30 +827,61 @@ void correct_drift(unsigned long now) {
 // any queued message, so every frame marks the boundary (story #6).
 void locked_tick() {
     unsigned long now = millis();
-    if (now < next_hop_at) {
+    if (now - last_rx_at > SILENCE_WATCHDOG_MS) {
+        // sin rastro del par (el indice perdido no se puede re-adoptar):
+        // la unica recuperacion honesta es volver a escanear
+        fhss_set_mode(true);
         return;
     }
-    // very late (a long blocking command): re-anchor instead of bouncing
-    if (now - next_hop_at > 4UL * fhss_thop_ms) {
-        next_hop_at = now;
+    if (now < next_hop_at) {
+        // segundo intento de la baliza, desfasado al azar: dos nodos
+        // alineados emiten la baliza en el mismo instante y colisionan
+        if (beacon_retry_pending && now >= beacon_retry_at) {
+            beacon_retry_pending = false;
+            send_sync(hop_index, 0);
+        }
+        return;
     }
+    // very late (a long blocking command): the anchor is unreliable, a
+    // lost index cannot be re-adopted, so re-scan instead of bouncing
+    if (now - next_hop_at > 4UL * fhss_thop_ms) {
+        fhss_set_mode(true);
+        return;
+    }
+    beacon_retry_pending = false;
     hop_index = (hop_index + 1) % hop_count;
     tune_channel(hop_table[hop_index]);
+    report_hop(hop_table[hop_index]);
     next_hop_at += fhss_thop_ms;
     if (hop_index % HOP_SYNC_EVERY == 0) {
         send_sync(hop_index, 0);  // boundary beacon
+        beacon_retry_pending = true;
+        beacon_retry_at = now + 3 + random(6);  // jitter anti-colision
     }
     if (has_outgoing_text) {
         has_outgoing_text = false;
         transmit(outgoing_text);  // tambien al inicio del salto
-        print_stats();
+        print_stats(0);
+    }
+    if (prbs_on) {
+        send_prbs();  // un bloque por salto (story #9)
     }
 }
 
-// Unlocked scan: dwell 2*T_hop per channel, split in SCAN_SUBSLOTS
-// sub-slots of T_hop/2; the unsynced beacon goes out in one RANDOM
-// sub-slot (see header comment). Text is not sent here: an unlocked
-// 'M' cannot be locked onto by the peer, so it waits for the lock.
+// Unlocked scan: dwell alternates between 2*T_hop and 1*T_hop per
+// channel, one rate per full pass over the table (random start parity).
+// Two unlocked scanners moving at the same constant rate would keep a
+// FIXED index offset forever (the table is a permutation, so different
+// index = different channel = never heard); the alternating rate makes
+// that offset sweep until they cross. The unsynced beacon goes out in
+// one RANDOM sub-slot of each dwell (decorrelates the beacons once both
+// are on the same channel). Text is not sent here: an unlocked 'M'
+// cannot be locked onto by the peer, so it waits for the lock.
+unsigned long scan_subslot_ms() {
+    unsigned long dwell = scan_pass_slow ? 2UL * fhss_thop_ms : fhss_thop_ms;
+    return dwell / SCAN_SUBSLOTS;
+}
+
 void scan_tick() {
     unsigned long now = millis();
     if (now < subslot_end_at) {
@@ -534,14 +892,18 @@ void scan_tick() {
     }
     scan_subslot++;
     if (scan_subslot < SCAN_SUBSLOTS) {
-        subslot_end_at = now + fhss_thop_ms / 2;
+        subslot_end_at = now + scan_subslot_ms();
         return;
     }
     scan_subslot = 0;
     scan_slot = random(SCAN_SUBSLOTS);
     hop_index = (hop_index + 1) % hop_count;
+    if (hop_index == 0) {
+        scan_pass_slow = !scan_pass_slow;  // pasada completa: cambia el ritmo
+    }
     tune_channel(hop_table[hop_index]);
-    subslot_end_at = now + fhss_thop_ms / 2;
+    report_hop(hop_table[hop_index]);
+    subslot_end_at = now + scan_subslot_ms();
 }
 
 // Radio reception in FHSS mode: sync logic for 'S', delivery plus
@@ -555,10 +917,12 @@ void receive_fhss() {
     if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) {
         return;
     }
+    last_rx_at = millis();  // trama valida: el par esta vivo (watchdog)
     if (frame[3] == 'S') {
         int index = frame[1];
         uint8_t kind = frame[4];
         if (!locked) {
+            debug_event("s-heard", index);  // TEMPORARY bench debug
             lock_to(index);
             send_sync(hop_index, 2);  // one anchor reply per contact
             flush_pending_text();
@@ -580,6 +944,14 @@ void receive_fhss() {
         }
         return;
     }
+    if (frame[3] == 'P') {
+        if (locked) {
+            // el bloque sale al inicio del salto: corrige la fase
+            correct_drift(millis());
+            handle_prbs_frame(frame);
+        }
+        return;
+    }
     if (frame[3] == 'M') {
         if (locked) {
             // 'M' alineado tambien sale al inicio del salto: corrige
@@ -597,8 +969,10 @@ void fhss_set_mode(bool on) {
         hop_index = 0;
         scan_subslot = 0;
         scan_slot = random(SCAN_SUBSLOTS);
+        scan_pass_slow = random(2);  // paridad inicial al azar: decorrela
         tune_channel(hop_table[0]);
-        subslot_end_at = millis() + fhss_thop_ms / 2;
+        report_hop(hop_table[0]);
+        subslot_end_at = millis() + scan_subslot_ms();
     } else {
         fhss_on = false;
         locked = false;
@@ -610,6 +984,7 @@ void fhss_set_mode(bool on) {
         radio.openWritingPipe(DIRECCION);
         radio.openReadingPipe(1, DIRECCION);
         radio.startListening();
+        report_hop(current_ch);
     }
 }
 
@@ -664,6 +1039,11 @@ void handle_fhss(const String& line) {
         fhss_seed = seed;
         fhss_m = m;
         fhss_thop_ms = thop;
+        if (prbs_on) {
+            prbs_tx_block = 0;  // el stream nuevo arranca en la semilla
+            prbs_tx_state = (uint16_t)fhss_seed;
+        }
+        prbs_rx_synced = false;  // los bloques viejos ya no valen
     }
     if (fhss_on && has_seed) {
         // params changed while hopping: restart the scan with the new table
@@ -678,6 +1058,10 @@ void setup() {
     Serial.begin(115200);
     delay(800);
     Serial.println("\n=== trx_node ===");
+    Serial.print("build: ");
+    Serial.println(BUILD_TAG);
+    // en ESP32 random() ya usa el RNG de hardware; esto lo explicita
+    randomSeed(esp_random());
 
     if (!radio.begin() || !radio.isChipConnected()) {
         reply("{\"t\":\"error\",\"detail\":\"nRF24L01+ not connected\"}");
@@ -697,6 +1081,34 @@ void setup() {
     Serial.println("ready: listening, and waiting for {\"t\":\"tx\",\"text\":\"...\"} lines");
 }
 
+// Non-blocking serial line assembly: readStringUntil would block the
+// loop up to 1 s on a fragmented line (its default timeout equals
+// 4*T_hop with the defaults), desyncing the hop clock.
+String line_buffer = "";
+
+void poll_serial() {
+    while (Serial.available()) {
+        char c = (char)Serial.read();
+        if (c == '\n') {
+            line_buffer.trim();
+            if (line_buffer.length() > 0) {
+                handle_line(line_buffer);
+            }
+            line_buffer = "";
+            return;  // un comando por iteracion: el loop vuelve a la radio
+        }
+        if (c != '\r') {
+            line_buffer += c;
+        }
+        if (line_buffer.length() > 200) {
+            // desborde sin fin de linea: descartar y seguir escuchando
+            line_buffer = "";
+            reply("{\"t\":\"error\",\"detail\":\"line too long\"}");
+            return;
+        }
+    }
+}
+
 void loop() {
     // Ojo: la RX FIFO del nRF24L01+ guarda solo 3 tramas y este sondeo
     // corre cada ~2ms; trafico mas rapido que eso descarta tramas en
@@ -710,19 +1122,18 @@ void loop() {
         receive_fhss();
     } else {
         receive();  // sondeo continuo de la radio (canal fijo)
+        if (prbs_on && millis() >= next_prbs_at) {
+            send_prbs();          // benchmark en canal fijo (story #9)
+            next_prbs_at = millis() + PRBS_INTERVAL_MS;
+        }
     }
 
-    if (!Serial.available()) {
-        delay(2);
-        return;
-    }
+    poll_serial();
+    delay(2);
+}
 
-    String line = Serial.readStringUntil('\n');
-    line.trim();
-    if (line.length() == 0) {
-        return;
-    }
-
+void handle_line(const String& line) {
+    command_id = (unsigned int)max(extract_int(line, "id"), 0);
     if (is_tx_command(line)) {
         String text = extract_text(line);
         if (text.length() == 0) {
@@ -735,7 +1146,12 @@ void loop() {
         }
         if (fhss_on && !locked) {
             // sin contacto todavia: una 'M' suelta no puede enganchar al
-            // par, asi que espera al rendezvous y sale recien alineada
+            // par, asi que espera al rendezvous y sale recien alineada;
+            // un segundo tx pisaria el primero sin rastro: se rechaza
+            if (has_pending_text) {
+                reply("{\"t\":\"error\",\"detail\":\"a message is already waiting for the rendezvous\"}");
+                return;
+            }
             pending_text = text;
             has_pending_text = true;
             reply("{\"t\":\"ok\"}");
@@ -743,7 +1159,12 @@ void loop() {
         }
         if (fhss_on) {
             // alineado: sale al inicio del proximo salto (toda trama
-            // marca el borde del emisor, story #6); hasta T_hop de demora
+            // marca el borde del emisor, story #6); hasta T_hop de demora.
+            // Un segundo tx en la misma ventana pisaria al primero: error
+            if (has_outgoing_text) {
+                reply("{\"t\":\"error\",\"detail\":\"previous send is still waiting for its hop\"}");
+                return;
+            }
             outgoing_text = text;
             has_outgoing_text = true;
             reply("{\"t\":\"ok\"}");
@@ -754,7 +1175,7 @@ void loop() {
         } else {
             reply("{\"t\":\"error\",\"detail\":\"radio.write failed\"}");
         }
-        print_stats();  // despues del ok: no compite con la respuesta
+        print_stats(0);  // after the ok: it must not compete with the reply
         return;
     }
 
@@ -769,7 +1190,12 @@ void loop() {
     }
 
     if (is_stats_command(line)) {
-        print_stats();  // esta linea ES la respuesta del comando
+        print_stats(command_id);  // this line IS the command's reply
+        return;
+    }
+
+    if (is_prbs_command(line)) {
+        handle_prbs_command(line);
         return;
     }
 

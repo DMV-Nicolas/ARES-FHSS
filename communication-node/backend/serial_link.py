@@ -20,19 +20,19 @@ class SerialLink:
         self._open_lock = threading.Lock()  # reader y write corren en hilos
 
     def write_line(self, line):
-        self._ensure_open()
+        port = self._ensure_open()
         try:
-            self._port.write((line + "\n").encode())
+            port.write((line + "\n").encode())
         except serial.SerialException:
-            self._port = None  # dead port: force reopen on next use
+            self._discard_port(port)  # dead port: force reopen on next use
             raise
 
     def read_line(self):
-        self._ensure_open()
+        port = self._ensure_open()
         try:
-            data = self._port.read_until(b"\n")
+            data = port.read_until(b"\n")
         except serial.SerialException:
-            self._port = None  # dead port: force reopen on next use
+            self._discard_port(port)  # dead port: force reopen on next use
             raise
         # a partial line (timeout without \n) is not a reply: discard it
         if not data or not data.endswith(b"\n"):
@@ -41,10 +41,22 @@ class SerialLink:
 
     def _ensure_open(self):
         # doble chequeo: el hilo del reader y el del write pueden llegar
-        # aqui a la vez tras un puerto muerto
-        if self._port is None or not self._port.is_open:
+        # aqui a la vez tras un puerto muerto; la primera lectura se hace
+        # sobre una copia local para que el chequeo sea atomico
+        port = self._port
+        if port is None or not port.is_open:
             with self._open_lock:
-                if self._port is None or not self._port.is_open:
-                    self._port = serial.Serial(
+                port = self._port
+                if port is None or not port.is_open:
+                    port = serial.Serial(
                         self.device, self.baud_rate, timeout=self.READ_TIMEOUT_S
                     )
+                    self._port = port
+        return port
+
+    def _discard_port(self, port):
+        try:
+            port.close()  # el fd viejo no queda a cargo del GC
+        except Exception:
+            pass
+        self._port = None

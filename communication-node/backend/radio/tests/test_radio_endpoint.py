@@ -3,7 +3,6 @@ import json
 import threading
 import time
 
-import httpx  # noqa: F401
 from fastapi.testclient import TestClient
 
 from app import create_app
@@ -64,19 +63,19 @@ def test_post_fhss_config_writes_seed_m_and_thop_to_the_module():
 
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
-        assert serial.written == ['{"t":"fhss","seed":1234,"m":20,"thop":250}']
+        assert serial.written == ['{"t":"fhss","seed":1234,"m":20,"thop":250,"id":1}']
 
 
 def test_get_fhss_config_returns_current_module_values():
     serial = FakeSerialLink(
-        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250}']
+        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250,"id":1}']
     )
     with TestClient(create_app(serial)) as client:
         response = client.get("/api/fhss/config")
 
         assert response.status_code == 200
         assert response.json() == {"seed": 1234, "m": 20, "thop": 250}
-        assert serial.written == ['{"t":"fhss"}']
+        assert serial.written == ['{"t":"fhss","id":1}']
 
 
 def test_post_fhss_config_rejects_out_of_range_values_without_touching_serial():
@@ -126,7 +125,7 @@ def test_post_fhss_config_accepts_mode_and_writes_it():
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
         assert serial.written == [
-            '{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on"}'
+            '{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on","id":1}'
         ]
 
 
@@ -137,12 +136,12 @@ def test_post_fhss_config_accepts_mode_alone_for_switching_fhss_on_and_off():
 
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
-        assert serial.written == ['{"t":"fhss","mode":"off"}']
+        assert serial.written == ['{"t":"fhss","mode":"off","id":1}']
 
 
 def test_get_fhss_config_returns_mode_from_the_module():
     serial = FakeSerialLink(
-        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on"}']
+        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on","id":1}']
     )
     with TestClient(create_app(serial)) as client:
         response = client.get("/api/fhss/config")
@@ -156,28 +155,28 @@ def test_get_fhss_config_returns_mode_from_the_module():
         }
 
 
-def test_get_radio_config_rejects_a_stats_line_consumed_as_reply():
-    # carrera aceptada: una stats espontanea puede interponerse en la
-    # transaccion; el GET debe rechazarla, nunca devolverla como config
+def test_a_stats_line_interleaved_in_a_transaction_is_never_the_reply():
+    # carrera: una stats espontanea puede interponerse en la transaccion;
+    # con el filtro por tipo nunca se la entrega como respuesta: la
+    # transaccion expira (504) y el operador reintenta
     serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
     with TestClient(create_app(serial)) as client:
         response = client.get("/api/radio/config")
 
-        assert response.status_code == 502
-        assert response.json()["detail"] == "Module sent an invalid response"
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
 
 
-def test_get_fhss_config_rejects_a_stats_line_consumed_as_reply():
+def test_a_stats_line_interleaved_in_an_fhss_read_is_never_the_reply():
     serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
     with TestClient(create_app(serial)) as client:
         response = client.get("/api/fhss/config")
 
-        assert response.status_code == 502
-        assert response.json()["detail"] == "Module sent an invalid response"
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
 
 
-def test_post_radio_config_rejects_a_stats_line_consumed_as_reply():
-    # mismo criterio para el POST: la stats no es un "ok" del modulo
+def test_a_stats_line_interleaved_in_a_config_write_is_never_the_reply():
     serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
     with TestClient(create_app(serial)) as client:
         response = client.post(
@@ -185,8 +184,54 @@ def test_post_radio_config_rejects_a_stats_line_consumed_as_reply():
             json={"ch": 90, "pa": "low", "dr": "1m"},
         )
 
-        assert response.status_code == 502
-        assert response.json()["detail"] == "Module rejected the configuration"
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
+
+
+def test_post_fhss_rejects_partial_hop_parameters_without_touching_serial():
+    # el firmware exige seed, m y thop juntos: el 422 es local
+    serial = FakeSerialLink()
+    with TestClient(create_app(serial)) as client:
+        for bad_value in [{"m": 20}, {"seed": 1234}, {"thop": 250, "m": 20}]:
+            response = client.post("/api/fhss/config", json=bad_value)
+
+            assert response.status_code == 422, f"{bad_value} was accepted"
+
+    assert serial.written == []
+
+
+def test_post_fhss_rejects_an_unknown_mode():
+    serial = FakeSerialLink()
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/fhss/config",
+            json={"seed": 1234, "m": 20, "thop": 250, "mode": "banana"},
+        )
+
+        assert response.status_code == 422
+        assert "mode must be on or off" in response.json()["detail"][0]["msg"]
+
+    assert serial.written == []
+
+
+def test_radio_config_reports_serial_error():
+    class DeadSerial:
+        def write_line(self, line):
+            import serial as pyserial
+
+            raise pyserial.SerialException("boom")
+
+        def read_line(self):
+            return None
+
+    with TestClient(create_app(DeadSerial())) as client:
+        response = client.post(
+            "/api/radio/config",
+            json={"ch": 90, "pa": "low", "dr": "1m"},
+        )
+
+        assert response.status_code == 503
+        assert response.json()["detail"].startswith("Serial error:")
 
 
 def test_radio_config_and_send_do_not_interleave_on_the_serial_port():
@@ -273,7 +318,7 @@ def test_post_radio_config_writes_all_three_parameters():
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
         # compact JSON, exactamente la linea que el firmware debe parsear
-        assert serial.written == ['{"t":"config","ch":90,"pa":"low","dr":"1m"}']
+        assert serial.written == ['{"t":"config","ch":90,"pa":"low","dr":"1m","id":1}']
 
 
 def test_get_radio_config_writes_config_command_and_returns_module_values():
@@ -285,5 +330,5 @@ def test_get_radio_config_writes_config_command_and_returns_module_values():
 
         assert response.status_code == 200
         assert response.json() == {"ch": 76, "pa": "max", "dr": "250k"}
-        assert serial.written == ['{"t":"config"}']
-        assert [json.loads(line) for line in serial.written] == [{"t": "config"}]
+        assert serial.written == ['{"t":"config","id":1}']
+        assert [json.loads(line) for line in serial.written] == [{"t": "config", "id": 1}]

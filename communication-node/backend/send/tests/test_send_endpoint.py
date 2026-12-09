@@ -3,7 +3,6 @@ import json
 import threading
 import time
 
-import httpx  # noqa: F401
 from fastapi.testclient import TestClient
 
 from app import create_app
@@ -111,9 +110,9 @@ def test_send_message_writes_json_frame_to_serial():
 
         assert response.status_code == 200
         # compact JSON, exactly as the firmware expects it (no spaces)
-        assert serial.written == ['{"t":"tx","text":"hola"}']
+        assert serial.written == ['{"t":"tx","text":"hola","id":1}']
         assert [json.loads(line) for line in serial.written] == [
-            {"t": "tx", "text": "hola"}
+            {"t": "tx", "text": "hola", "id": 1}
         ]
 
 
@@ -253,6 +252,30 @@ def test_rejects_text_with_quote_or_backslash():
         for bad_text in ['a"b', "a\\b"]:
             response = client.post("/api/send", json={"text": bad_text})
             assert response.status_code == 422, f"{bad_text!r} was accepted"
+
+
+def test_rejects_text_with_control_characters():
+    # json.dumps escapa los chars < 0x20 y el parser naive del firmware
+    # los transmite literales: corrupcion con ok falso o 502 confuso
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        for bad_text in ["a\nb", "a\tb", "a\x00b", "a\x1bb"]:
+            response = client.post("/api/send", json={"text": bad_text})
+            assert response.status_code == 422, f"{bad_text!r} was accepted"
+
+    assert serial.written == []
+
+
+def test_rejects_empty_text_without_touching_the_serial_port():
+    # el firmware responde "missing text": es error de cliente (422
+    # local), no un rechazo del modulo
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post("/api/send", json={"text": ""})
+
+        assert response.status_code == 422
+
+    assert serial.written == []
 
 
 def test_rejects_text_that_exceeds_the_frame_in_bytes():

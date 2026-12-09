@@ -20,6 +20,10 @@
   <h2>Mensajes entrantes</h2>
   <ul id="inbox"></ul>
 
+  <h2>Historial</h2>
+  <ul id="history-list"></ul>
+  <button id="history-clear">Limpiar historial</button>
+
   <h2>Radio</h2>
   <p>
     <label>Canal <input id="radio-ch" type="number" min="0" max="125"></label>
@@ -72,6 +76,34 @@
     Perdidos: <span id="stats-lost">0</span> ·
     PDR: <span id="stats-pdr">—</span>
   </p>
+  <p>
+    BER (FEC): <span id="stats-ber">—</span> ·
+    BER (PRBS): <span id="stats-ber-prbs">—</span> ·
+    Irrecuperables: <span id="stats-bad">0</span>
+  </p>
+  <p>
+    Throughput: <span id="stats-throughput">0 B/s</span> ·
+    Canal de salto: <span id="hop-channel">—</span>
+  </p>
+  <button id="prbs-toggle">Iniciar benchmark PRBS</button>
+
+  <h2>Teoría</h2>
+  <p>Shannon-Hartley: C = B · log₂(1 + SNR)</p>
+  <p>
+    <label>B (Hz) <input id="th-sh-b" type="number" value="250000"></label>
+    <label>SNR (dB) <input id="th-sh-snr" type="number" value="10"></label>
+    → <span id="th-sh-out">—</span>
+  </p>
+  <p>Ganancia de procesamiento: Gp = 10·log₁₀(M)</p>
+  <p>
+    <label>M <input id="th-gp-m" type="number" value="20" min="2"></label>
+    → <span id="th-gp-out">—</span>
+  </p>
+  <p>Probabilidad de colisión: P_col = 1/M</p>
+  <p>
+    <label>M <input id="th-pc-m" type="number" value="20" min="2"></label>
+    → <span id="th-pc-out">—</span>
+  </p>
 
   <script>
     const statusEl = document.getElementById("status");
@@ -79,6 +111,25 @@
 
     function show(message) {
       statusEl.textContent = message;
+    }
+
+    // los 422 de validacion llegan con detail como lista de objetos:
+    // "error: [object Object]" no le dice nada al operador
+    function describeError(detail) {
+      if (Array.isArray(detail)) {
+        return detail.map((e) => e.msg || JSON.stringify(e)).join("; ");
+      }
+      return detail;
+    }
+
+    function showError(prefix, response) {
+      return response
+        .json()
+        .then((error) => show(prefix + describeError(error.detail)))
+        .catch(() =>
+          // body no-JSON (ej. 500 sin manejar): al menos decir que codigo fue
+          show(`${prefix}HTTP ${response.status} (respuesta no-JSON del backend)`)
+        );
     }
 
     document.getElementById("send").addEventListener("click", send);
@@ -115,8 +166,7 @@
         if (response.ok) {
           show("configuración aplicada");
         } else {
-          const error = await response.json();
-          show("error: " + error.detail);
+          showError("error: ", response);
         }
       } catch {
         show("error: no se pudo contactar al backend");
@@ -160,8 +210,7 @@
         if (response.ok) {
           show("configuración FHSS aplicada");
         } else {
-          const error = await response.json();
-          show("error: " + error.detail);
+          showError("error: ", response);
         }
       } catch {
         show("error: no se pudo contactar al backend");
@@ -181,9 +230,13 @@
         });
         if (response.ok) {
           show("enviado");
+          historyAdd(
+            "→",
+            textEl.value,
+            new Date().toLocaleTimeString("es-AR", { hour12: false })
+          );
         } else {
-          const error = await response.json();
-          show("error: " + error.detail);
+          showError("error: ", response);
         }
       } catch {
         show("error: no se pudo contactar al backend");
@@ -197,15 +250,24 @@
     const statsPdrEl = document.getElementById("stats-pdr");
 
     function showStats(stats) {
-      statsTxEl.textContent = stats.tx;
-      statsRxEl.textContent = stats.rx;
-      statsLostEl.textContent = stats.lost;
+      statsTxEl.textContent = stats.tx ?? 0;
+      statsRxEl.textContent = stats.rx ?? 0;
+      statsLostEl.textContent = stats.lost ?? 0;
       // perdidos = tramas propias que el par reporto no recibir (eco de
       // contadores): entregados = enviados - perdidos
       statsPdrEl.textContent =
         stats.tx > 0
           ? Math.round(((stats.tx - stats.lost) / stats.tx) * 100) + "%"
           : "—";
+      // tablero (#10): BER por correcciones FEC y BER exacto del PRBS
+      const berEl = document.getElementById("stats-ber");
+      const berPrbsEl = document.getElementById("stats-ber-prbs");
+      const badEl = document.getElementById("stats-bad");
+      berEl.textContent =
+        stats.bits > 0 ? ((stats.fix ?? 0) / stats.bits).toExponential(2) : "—";
+      berPrbsEl.textContent =
+        stats.pbits > 0 ? ((stats.perr ?? 0) / stats.pbits).toExponential(2) : "—";
+      badEl.textContent = stats.bad ?? 0;
     }
 
     async function loadStats() {
@@ -222,22 +284,166 @@
     }
     loadStats();
 
-    // estado en vivo difundido por el backend
+    // estado en vivo difundido por el backend; si el socket muere, se
+    // avisa y se reconecta: un panel congelado parece vigente y miente
     const inboxEl = document.getElementById("inbox");
-    new WebSocket(`ws://${location.host}/ws`).onmessage = (event) => {
-      const message = JSON.parse(event.data);
+
+    function onLiveMessage(event) {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;  // una linea rota no debe matar el resto del tablero
+      }
       if (message.t === "send_status") {
         show(`confirmación del módulo: ${message.status}`);
       }
       if (message.t === "stats") {
         showStats(message);
       }
+      if (message.t === "hop") {
+        document.getElementById("hop-channel").textContent = message.ch ?? "—";
+      }
       if (message.t === "rx") {
         const item = document.createElement("li");
         item.textContent = `${message.received_at} · seq ${message.seq} · ${message.text}`;
         inboxEl.appendChild(item);
+        historyAdd("←", message.text, message.received_at);
+        throughputBytes += textEncoder.encode(message.text || "").length;
       }
-    };
+    }
+
+    function connectWs() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+      ws.onmessage = onLiveMessage;
+      ws.onclose = () => {
+        show("conexión en vivo perdida; reconectando...");
+        setTimeout(connectWs, 2000);
+      };
+    }
+    connectWs();
+
+    // throughput de recepcion: bytes reales en la ultima ventana (el
+    // .length de JS cuenta unidades UTF-16; la trama lleva bytes UTF-8)
+    const textEncoder = new TextEncoder();
+    let throughputBytes = 0;
+    setInterval(() => {
+      document.getElementById("stats-throughput").textContent =
+        `${throughputBytes} B/s`;
+      throughputBytes = 0;
+    }, 1000);
+
+    // historial de enviados y recibidos (story #12): vive en el
+    // navegador y sobrevive la recarga con localStorage
+    const HISTORY_KEY = "trx_history";
+    const historyListEl = document.getElementById("history-list");
+
+    function historyLoad() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      } catch {
+        // valor corrupto: se descarta en vez de romper todo el script
+        localStorage.removeItem(HISTORY_KEY);
+        return [];
+      }
+    }
+
+    function historyRender() {
+      const entries = historyLoad();
+      historyListEl.innerHTML = "";
+      for (const entry of entries) {
+        const item = document.createElement("li");
+        item.textContent = `${entry.time} ${entry.dir} ${entry.text}`;
+        historyListEl.appendChild(item);
+      }
+    }
+
+    function historyAdd(dir, text, time) {
+      const entries = historyLoad();
+      entries.push({ dir, text, time });
+      while (entries.length > 200) {
+        entries.shift();  // el historial no crece sin control
+      }
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
+      } catch {
+        // cuota llena o modo privado: el envio ya salio, no mentir con
+        // un error que no lo es
+      }
+      historyRender();
+    }
+
+    document.getElementById("history-clear").addEventListener("click", () => {
+      localStorage.removeItem(HISTORY_KEY);
+      historyRender();
+    });
+    historyRender();
+
+    // calculadoras de teoria (story #11)
+    function updateShannon() {
+      const bandwidth = Number(document.getElementById("th-sh-b").value);
+      const snrDb = Number(document.getElementById("th-sh-snr").value);
+      if (
+        Number.isFinite(bandwidth) &&
+        bandwidth > 0 &&
+        Number.isFinite(snrDb)
+      ) {
+        const capacity = bandwidth * Math.log2(1 + Math.pow(10, snrDb / 10));
+        document.getElementById("th-sh-out").textContent =
+          `${(capacity / 1000).toFixed(1)} kbps`;
+      } else {
+        document.getElementById("th-sh-out").textContent = "—";
+      }
+    }
+    document.getElementById("th-sh-b").addEventListener("input", updateShannon);
+    document.getElementById("th-sh-snr").addEventListener("input", updateShannon);
+
+    function updateGp() {
+      const m = Number(document.getElementById("th-gp-m").value);
+      document.getElementById("th-gp-out").textContent =
+        m > 1 ? `${(10 * Math.log10(m)).toFixed(1)} dB` : "—";
+    }
+    document.getElementById("th-gp-m").addEventListener("input", updateGp);
+
+    function updatePcol() {
+      const m = Number(document.getElementById("th-pc-m").value);
+      document.getElementById("th-pc-out").textContent =
+        m > 0 ? `${(100 / m).toFixed(1)} %` : "—";
+    }
+    document.getElementById("th-pc-m").addEventListener("input", updatePcol);
+    updateShannon();
+    updateGp();
+    updatePcol();
+
+    // benchmark PRBS: un solo nodo debe transmitir (half duplex); el
+    // estado solo cambia si el modulo confirmo, si no queda invertido
+    const prbsToggleEl = document.getElementById("prbs-toggle");
+    let prbsOn = false;
+    prbsToggleEl.addEventListener("click", async () => {
+      const next = !prbsOn;
+      prbsToggleEl.disabled = true;
+      try {
+        const response = await fetch("/api/prbs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ on: next }),
+        });
+        if (response.ok) {
+          prbsOn = next;
+          prbsToggleEl.textContent = prbsOn
+            ? "Detener benchmark PRBS"
+            : "Iniciar benchmark PRBS";
+          show(prbsOn ? "benchmark PRBS activo" : "benchmark PRBS detenido");
+        } else {
+          showError("error: ", response);
+        }
+      } catch {
+        show("error: no se pudo contactar al backend");
+      } finally {
+        prbsToggleEl.disabled = false;
+      }
+    });
   </script>
 </body>
 </html>
