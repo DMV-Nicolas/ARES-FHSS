@@ -145,11 +145,12 @@ static void display_bits(uint8_t bits) {
   aplicar_patron(SEG_PINES, bits);
   aplicar_patron(SEG_PINES2, bits);
 }
-static void display_digito(uint8_t n) {
-  if (n < 10) aplicar_patron(SEG_PINES, DIGITOS[n]);
-}
-static void display_digito2(uint8_t n) {
-  if (n < 10) aplicar_patron(SEG_PINES2, DIGITOS[n]);
+// Canal en los dos displays (0-99: los canales van de 0 a 124 y solo
+// caben 2 digitos, se muestra el resto modulo 100).
+static void mostrar_canal(uint8_t c) {
+  uint8_t v = c % 100;  // dos displays: solo se ve 0-99
+  aplicar_patron(SEG_PINES, DIGITOS[v / 10]);
+  aplicar_patron(SEG_PINES2, DIGITOS[v % 10]);
 }
 static void display_init() {
   for (uint8_t pin : SEG_PINES) {
@@ -185,8 +186,7 @@ static void canales_especificos() {
     Serial.printf("canal especifico %u\n", canal);
     radio.startConstCarrier(RF24_PA_MAX, canal);
   }
-  display_digito(canal / 10);
-  display_digito2(canal % 10);
+  mostrar_canal(canal);
 }
 
 // Modo 4: escaneo rapido de su tabla (60 ms por canal). Al oir una trama
@@ -275,8 +275,7 @@ static void bloqueo_escucha() {
       }
     }
   }
-  display_digito(canal / 10);                 // canal actual en el display
-  display_digito2(canal % 10);
+  mostrar_canal(canal);
 }
 
 static void fijar_modo(Modo m) {
