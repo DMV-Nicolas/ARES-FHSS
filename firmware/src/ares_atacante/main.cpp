@@ -126,7 +126,7 @@ static void portadora() {
   if (canal == canalActual) return;
   canalActual = canal;
   Serial.printf("portadora en canal %u\n", canal);
-  display_bits(0b11011110);  // P = portadora
+  display_bits(0b11001110);  // P = portadora (a b e f g)
   radio.startConstCarrier(RF24_PA_MAX, canal);
 }
 
@@ -169,7 +169,7 @@ static void bloqueo_escucha() {
     ultimoRefuerzo = millis();
     radio.startConstCarrier(RF24_PA_MAX, 76);
   }
-  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con punto parpadeando
+  display_bits(0b00111110 | ((millis() / 500) & 1));  // b (c d e f g) con punto parpadeando
 }
 
 static void fijar_modo(Modo m) {
