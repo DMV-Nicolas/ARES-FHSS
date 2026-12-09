@@ -58,50 +58,6 @@ static void fec_encode(const uint8_t *in, int in_len, uint8_t *out) {
   if (bits_pending > 0) out[out_pos] = (uint8_t)(accumulator << (8 - bits_pending));
 }
 
-typedef struct {
-  uint8_t data;
-  uint8_t corrected;
-} hamming_result_t;
-static hamming_result_t hamming_decode_nibble(uint8_t code) {
-  uint8_t c1 = (code >> 6) & 1, c2 = (code >> 5) & 1, c3 = (code >> 4) & 1;
-  uint8_t c4 = (code >> 3) & 1, c5 = (code >> 2) & 1, c6 = (code >> 1) & 1;
-  uint8_t c7 = code & 1;
-  uint8_t s1 = c1 ^ c3 ^ c5 ^ c7, s2 = c2 ^ c3 ^ c6 ^ c7, s3 = c4 ^ c5 ^ c6 ^ c7;
-  uint8_t pos = s1 | (s2 << 1) | (s3 << 2);
-  hamming_result_t r;
-  r.corrected = pos != 0 ? 1 : 0;
-  if (r.corrected) {
-    code ^= (uint8_t)(1 << (7 - pos));
-    c3 = (code >> 4) & 1;
-    c5 = (code >> 2) & 1;
-    c6 = (code >> 1) & 1;
-    c7 = code & 1;
-  }
-  r.data = (uint8_t)((c3 << 3) | (c5 << 2) | (c6 << 1) | c7);
-  return r;
-}
-static int fec_decode(const uint8_t *in, int in_len, uint8_t *out, uint32_t *corrected_bits) {
-  if (in_len % 7 != 0) return -1;
-  int out_pos = 0, nibble_bits = 0;
-  uint8_t nibble = 0;
-  uint32_t fixed = 0;
-  for (int cw = 0; cw < in_len * 8 / 7; cw++) {
-    uint8_t code = 0;
-    for (int b = 0; b < 7; b++) {
-      int index = cw * 7 + b;
-      code = (uint8_t)((code << 1) | ((in[index / 8] >> (7 - index % 8)) & 1));
-    }
-    hamming_result_t r = hamming_decode_nibble(code);
-    fixed += r.corrected;
-    nibble = (uint8_t)((nibble << 4) | r.data);
-    if (++nibble_bits == 2) {
-      out[out_pos++] = nibble;
-      nibble_bits = 0;
-    }
-  }
-  if (corrected_bits) *corrected_bits = fixed;
-  return out_pos;
-}
 
 // Misma tabla de salto que la defensa: LFSR Galois 16 bits (mask 0xB400),
 // semilla 1, M=20 canales distintos de 0..124, un paso cada 250 ms.
@@ -192,86 +148,28 @@ static void canales_especificos() {
 // Modo 4: escaneo rapido de su tabla (60 ms por canal). Al oir una trama
 // valida se FIJA en ese canal: 800 ms de portadora (bloqueo) + 200 ms de
 // escucha (robo) por ciclo. Si deja de oir 15 s, vuelve a escanear.
+// Modo 4: portadora fija solo en el canal 76. Se reafirma cada 250 ms (si
+// un brownout desconfigura el nRF, vuelve solo) y el punto del display
+// parpadea como indicador.
 static void bloqueo_escucha() {
-  static bool escuchando = false, fijado = false;
-  static uint8_t idx = 0, canal = 0;
-  static unsigned long ultimoPaso = 0, ultimoRefuerzo = 0, ultimaTrama = 0;
-  static uint16_t robados = 0;
+  static unsigned long ultimoRefuerzo = 0;
   if (!bloqIniciado) {
     bloqIniciado = true;
-    fijado = false;
     radio.stopConstCarrier();
     radio.powerUp();
-    radio.setCRCLength(RF24_CRC_16);
     radio.setAutoAck(false);
     radio.setDataRate(RF24_250KBPS);
     radio.setPALevel(RF24_PA_MAX);
     radio.openWritingPipe(PIPE);
-    radio.openReadingPipe(1, PIPE);
+    radio.stopListening();
     estabaPortadora = true;  // al salir a conejo hay que rearmar (CW->TX)
-    Serial.println("[BLOQUEO] modo 4: escaneo rapido y fijado al oir tramas");
+    Serial.println("[BLOQUEO] portadora fija en canal 76");
   }
-  if (!fijado) {
-    // Escaneo: 25 ms por canal, 1 a 99 (una trama de 27 B dura ~1 ms).
-    if (millis() - ultimoPaso >= 25) {
-      ultimoPaso = millis();
-      canal = (canal < 1 || canal >= 99) ? 1 : canal + 1;
-      radio.stopListening();
-      radio.setChannel(canal);
-      radio.startListening();  // hace powerUp si venia de la portadora
-      escuchando = true;
-    }
-  } else {
-    // Fijado: 800 ms portadora + 200 ms escucha en el mismo canal.
-    bool ventana = (millis() % 1000) >= 800;
-    if (!ventana) {
-      if (escuchando) {
-        escuchando = false;
-        radio.stopListening();
-        radio.flush_rx();
-      }
-      if (millis() - ultimoRefuerzo >= 250) {
-        ultimoRefuerzo = millis();
-        radio.startConstCarrier(RF24_PA_MAX, canal);
-      }
-    } else if (!escuchando) {
-      escuchando = true;
-      radio.stopConstCarrier();
-      radio.powerUp();
-      radio.setDataRate(RF24_250KBPS);
-      radio.setChannel(canal);
-      radio.startListening();
-    }
-    if (millis() - ultimaTrama >= 15000) {
-      fijado = false;
-      escuchando = false;
-      Serial.println("[BLOQUEO] 15 s sin tramas: vuelve a escanear");
-    }
+  if (millis() - ultimoRefuerzo >= 250) {
+    ultimoRefuerzo = millis();
+    radio.startConstCarrier(RF24_PA_MAX, 76);
   }
-
-  if (escuchando && radio.available()) {
-    uint8_t frame[FRAME_SIZE];
-    radio.read(frame, FRAME_SIZE);
-    if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
-      robados++;
-      ultimaTrama = millis();
-      if (!fijado && frame[3] == 'M') {  // solo se fija al oir mensajes
-        fijado = true;
-        Serial.printf("[FIJADO] canal %u: aqui se mandan mensajes\n", canal);
-      }
-      Serial.printf("[ROBO] canal %u tipo %c seq %u\n", canal, frame[3], frame[1]);
-      if (frame[3] == 'M' && frame[4] == FEC_OUT) {
-        uint8_t dec[FEC_IN];
-        uint32_t fixed = 0;
-        if (fec_decode(&frame[5], FEC_OUT, dec, &fixed) >= 0 && dec[0] <= 11) {
-          char txt[12] = {0};
-          memcpy(txt, &dec[1], dec[0]);
-          Serial.printf("[ROBO] texto: %s\n", txt);
-        }
-      }
-    }
-  }
-  mostrar_canal(canal);
+  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con punto parpadeando
 }
 
 static void fijar_modo(Modo m) {
@@ -340,7 +238,9 @@ void setup() {
   display_init();
   build_hop_table();
   pinMode(PIN_B1, INPUT_PULLUP);
-  modo = digitalRead(PIN_MODO) == LOW ? M_PORTADORA : M_CONEJO;
+  // Arranca bloqueando (portadora en 76): el conejo solo si se pide con 2
+  // o con el boton B1, nunca como mecanismo de bloqueo.
+  modo = M_BLOQUEO;
   // Con pull-up interna: 1 = MISO libre (flotante), 0 = pegada a GND
   pinMode(13, INPUT_PULLUP);
   delay(2);
