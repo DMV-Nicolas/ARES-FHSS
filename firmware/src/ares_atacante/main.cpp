@@ -257,19 +257,17 @@ static void bloqueo_escucha() {
     }
     return;
   }
-  // Sigue el salto de la defensa con portadora en su canal actual. El
-  // latido cada 2 s (una linea) muestra en la vista de logs que sigue vivo.
-  uint8_t idx = ((millis() - ancla) / 250) % (hop_count + 1);
-  if (idx != idxBloq) {
-    idxBloq = idx;
-    radio.startConstCarrier(RF24_PA_MAX, seqBloq[idx]);
+  // Portadora fija solo en el canal 76. Se reafirma cada 250 ms (si un
+  // brownout desconfigura el nRF, vuelve solo) y el punto del display
+  // parpadea cada 500 ms como indicador: sin llenar la vista de logs.
+  static unsigned long ultimoRefuerzo = 0;
+  if (millis() - ultimoRefuerzo >= 250) {
+    ultimoRefuerzo = millis();
+    radio.startConstCarrier(RF24_PA_MAX, 76);
     estabaPortadora = true;
   }
-  static unsigned long ultimoAviso = 0;
-  if (millis() - ultimoAviso >= 2000) {
-    ultimoAviso = millis();
-    Serial.printf("[BLOQUEO] portadora en canal %u\n", seqBloq[idx]);
-  }
+  idxBloq = 76;
+  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con el punto parpadeando
 }
 
 static void fijar_modo(Modo m) {
