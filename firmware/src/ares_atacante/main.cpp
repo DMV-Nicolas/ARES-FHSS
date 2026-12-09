@@ -77,7 +77,7 @@ static void build_hop_table() {
 }
 
 static uint8_t canalActual = 255;
-enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO };
+enum Modo { M_PORTADORA, M_CONEJO, M_CANALES, M_BLOQUEO, M_APAGADO };
 static Modo modo = M_CONEJO;
 static bool estabaPortadora = false, b1Previo = false, bloqIniciado = false;
 
@@ -177,7 +177,7 @@ static void fijar_modo(Modo m) {
   modo = m;
   canalActual = 255;
   if (m == M_BLOQUEO) bloqIniciado = false;
-  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : "bloqueo+escucha");
+  Serial.printf("MODO %s\n", m == M_PORTADORA ? "portadora" : m == M_CONEJO ? "conejo" : m == M_CANALES ? "canales especificos" : m == M_BLOQUEO ? "bloqueo+escucha" : "radio apagada");
 }
 
 static void revisar_selector() {
@@ -187,12 +187,13 @@ static void revisar_selector() {
     else if (c == '2') fijar_modo(M_CONEJO);
     else if (c == '3') fijar_modo(M_CANALES);
     else if (c == '4') fijar_modo(M_BLOQUEO);
+    else if (c == '0') fijar_modo(M_APAGADO);
   }
   bool b1 = digitalRead(PIN_B1) == LOW;
   static unsigned long ultimoB1 = 0;
   if (b1 && !b1Previo && millis() - ultimoB1 > 250) {
     ultimoB1 = millis();
-    fijar_modo((Modo)((modo + 1) % 4));
+    fijar_modo((Modo)((modo + 1) % 5));
   }
   b1Previo = b1;
 }
@@ -307,6 +308,23 @@ void loop() {
     canales_especificos();
     estabaPortadora = true;  // hay portadora activa: hay que rearmar al salir
     return;
+  }
+  if (modo == M_APAGADO) {
+    static bool apagada = false;
+    if (!apagada) {
+      apagada = true;
+      radio.stopConstCarrier();
+      radio.powerDown();
+      display_bits(0);
+      Serial.println("[APAGADO] radio en powerDown");
+    }
+    estabaPortadora = true;  // al salir, el rearme la vuelve a encender
+    return;
+  }
+  static bool apagada = false;
+  if (apagada) {
+    apagada = false;
+    radio.powerUp();
   }
   if (modo == M_BLOQUEO) {
     bloqueo_escucha();
