@@ -16,8 +16,15 @@
  *
  * Serial protocol (115200 baud, one JSON line per message, both ways):
  *   In:  {"t":"tx","text":"hola"}
+ *        {"t":"config"}                               <- report current radio config
+ *        {"t":"config","ch":90,"pa":"low","dr":"1m"}  <- apply new values
  *   Out: {"t":"ok"}  |  {"t":"error","detail":"..."}
  *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
+ *        {"t":"config","ch":76,"pa":"max","dr":"250k"}  <- current values
+ *
+ * Radio config is not persisted: on reset the module returns to the
+ * setup() values (story #3 out of scope). Both operators must set the
+ * same values on their nodes for the link to keep working.
  *
  * Frame (16 bytes): version, sequence number (mod 256), sync id, type,
  * text length, then up to 11 bytes of text zero-padded.
@@ -44,8 +51,18 @@ const uint8_t SYNC_ID = 0x42;  // shared id, must match on both nodes
 RF24 radio(PIN_CE, PIN_CSN);
 uint8_t sequence_number = 0;
 
+// Current radio config: what GET config reports. The radio itself is
+// reconfigured in place; these are only for the report.
+int current_ch = CANAL;
+String current_pa = "max";
+String current_dr = "250k";
+
 bool is_tx_command(const String& line) {
     return line.indexOf("\"t\":\"tx\"") >= 0;
+}
+
+bool is_config_command(const String& line) {
+    return line.indexOf("\"t\":\"config\"") >= 0;
 }
 
 // Minimal extraction of the "text":"..." value. The walking skeleton
@@ -66,6 +83,48 @@ String extract_text(const String& line) {
 
 void reply(const char* json) {
     Serial.println(json);
+}
+
+void reply(const String& json) {
+    Serial.println(json);
+}
+
+// Minimal extraction of a string value for "key":"...". Same naive
+// parser as extract_text: no escaped characters.
+String extract_value(const String& line, const char* key) {
+    const String KEY = String("\"") + key + "\":\"";
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return "";
+    }
+    start += KEY.length();
+    int end = line.indexOf('"', start);
+    if (end < 0) {
+        return "";
+    }
+    return line.substring(start, end);
+}
+
+// Minimal extraction of an integer value for "key":<digits>. Missing
+// key yields -1 (never a valid channel, so it doubles as invalid).
+int extract_int(const String& line, const char* key) {
+    const String KEY = String("\"") + key + "\":";
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    bool negative = false;
+    if (line.charAt(start) == '-') {
+        negative = true;
+        start++;
+    }
+    int value = 0;
+    while (isDigit(line.charAt(start))) {
+        value = value * 10 + (line.charAt(start) - '0');
+        start++;
+    }
+    return negative ? -value : value;
 }
 
 void receive() {
@@ -116,6 +175,73 @@ void transmit(const String& text) {
     }
 }
 
+int pa_to_level(const String& name) {
+    if (name == "min") return RF24_PA_MIN;
+    if (name == "low") return RF24_PA_LOW;
+    if (name == "high") return RF24_PA_HIGH;
+    if (name == "max") return RF24_PA_MAX;
+    return -1;
+}
+
+int dr_to_rate(const String& name) {
+    if (name == "250k") return RF24_250KBPS;
+    if (name == "1m") return RF24_1MBPS;
+    if (name == "2m") return RF24_2MBPS;
+    return -1;
+}
+
+void handle_config(const String& line) {
+    bool has_ch = line.indexOf("\"ch\":") >= 0;
+    bool has_pa = line.indexOf("\"pa\":\"") >= 0;
+    bool has_dr = line.indexOf("\"dr\":\"") >= 0;
+
+    if (!has_ch && !has_pa && !has_dr) {
+        // without values: report the current config
+        reply("{\"t\":\"config\",\"ch\":" + String(current_ch) +
+              ",\"pa\":\"" + current_pa + "\",\"dr\":\"" + current_dr + "\"}");
+        return;
+    }
+    if (!has_ch || !has_pa || !has_dr) {
+        reply("{\"t\":\"error\",\"detail\":\"config needs ch, pa and dr\"}");
+        return;
+    }
+
+    int ch = extract_int(line, "ch");
+    String pa = extract_value(line, "pa");
+    String dr = extract_value(line, "dr");
+
+    // validate everything BEFORE touching the radio: an out-of-range
+    // value must leave the current config untouched (criterion #4)
+    if (ch < 0 || ch > 125) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid channel\"}");
+        return;
+    }
+    int pa_level = pa_to_level(pa);
+    if (pa_level < 0) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid pa level\"}");
+        return;
+    }
+    int dr_rate = dr_to_rate(dr);
+    if (dr_rate < 0) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid data rate\"}");
+        return;
+    }
+
+    // apply on the fly: no ESP32 restart, back to listening (criterion #2)
+    radio.stopListening();
+    radio.setChannel(ch);
+    radio.setDataRate((rf24_datarate_e)dr_rate);
+    radio.setPALevel((rf24_pa_dbm_e)pa_level);
+    radio.openWritingPipe(DIRECCION);
+    radio.openReadingPipe(1, DIRECCION);
+    radio.startListening();
+
+    current_ch = ch;
+    current_pa = pa;
+    current_dr = dr;
+    reply("{\"t\":\"ok\"}");
+}
+
 void setup() {
     Serial.begin(115200);
     delay(800);
@@ -156,20 +282,24 @@ void loop() {
         return;
     }
 
-    if (!is_tx_command(line)) {
-        reply("{\"t\":\"error\",\"detail\":\"unknown command\"}");
+    if (is_tx_command(line)) {
+        String text = extract_text(line);
+        if (text.length() == 0) {
+            reply("{\"t\":\"error\",\"detail\":\"missing text\"}");
+            return;
+        }
+        if (text.length() > TEXT_SIZE) {
+            reply("{\"t\":\"error\",\"detail\":\"text too long\"}");
+            return;
+        }
+        transmit(text);
         return;
     }
 
-    String text = extract_text(line);
-    if (text.length() == 0) {
-        reply("{\"t\":\"error\",\"detail\":\"missing text\"}");
-        return;
-    }
-    if (text.length() > TEXT_SIZE) {
-        reply("{\"t\":\"error\",\"detail\":\"text too long\"}");
+    if (is_config_command(line)) {
+        handle_config(line);
         return;
     }
 
-    transmit(text);
+    reply("{\"t\":\"error\",\"detail\":\"unknown command\"}");
 }

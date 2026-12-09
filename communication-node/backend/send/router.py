@@ -31,9 +31,8 @@ class SendRequest(BaseModel):
         return value
 
 
-def create_send_router(serial_link, reader, broadcast):
+def create_send_router(serial_link, reader, broadcast, serial_transaction):
     router = APIRouter()
-    serial_transaction = asyncio.Lock()
 
     @router.post("/api/send")
     async def send(request: SendRequest):

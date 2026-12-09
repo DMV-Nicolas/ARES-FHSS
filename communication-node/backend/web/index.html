@@ -20,6 +20,31 @@
   <h2>Mensajes entrantes</h2>
   <ul id="inbox"></ul>
 
+  <h2>Radio</h2>
+  <p>
+    <label>Canal <input id="radio-ch" type="number" min="0" max="125"></label>
+  </p>
+  <p>
+    <label>Potencia
+      <select id="radio-pa">
+        <option value="min">mínima</option>
+        <option value="low">baja</option>
+        <option value="high">alta</option>
+        <option value="max">máxima</option>
+      </select>
+    </label>
+  </p>
+  <p>
+    <label>Tasa de datos
+      <select id="radio-dr">
+        <option value="250k">250 kbps</option>
+        <option value="1m">1 Mbps</option>
+        <option value="2m">2 Mbps</option>
+      </select>
+    </label>
+  </p>
+  <button id="radio-apply">Aplicar</button>
+
   <script>
     const statusEl = document.getElementById("status");
     const textEl = document.getElementById("text");
@@ -30,6 +55,48 @@
 
     document.getElementById("send").addEventListener("click", send);
     textEl.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+
+    // configuracion de radio: al abrir, se muestra la vigente del modulo
+    const chEl = document.getElementById("radio-ch");
+    const paEl = document.getElementById("radio-pa");
+    const drEl = document.getElementById("radio-dr");
+
+    async function loadRadioConfig() {
+      try {
+        const config = await (await fetch("/api/radio/config")).json();
+        chEl.value = config.ch;
+        paEl.value = config.pa;
+        drEl.value = config.dr;
+      } catch {
+        show("error: no se pudo leer la configuración del módulo");
+      }
+    }
+
+    async function applyRadioConfig() {
+      show("aplicando...");
+      try {
+        const response = await fetch("/api/radio/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ch: Number(chEl.value),
+            pa: paEl.value,
+            dr: drEl.value,
+          }),
+        });
+        if (response.ok) {
+          show("configuración aplicada");
+        } else {
+          const error = await response.json();
+          show("error: " + error.detail);
+        }
+      } catch {
+        show("error: no se pudo contactar al backend");
+      }
+    }
+
+    document.getElementById("radio-apply").addEventListener("click", applyRadioConfig);
+    loadRadioConfig();
 
     async function send() {
       show("enviando...");

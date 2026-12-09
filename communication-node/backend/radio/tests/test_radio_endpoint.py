@@ -1,0 +1,154 @@
+import json
+
+import threading
+import time
+
+import httpx  # noqa: F401
+from fastapi.testclient import TestClient
+
+from app import create_app
+
+
+class FakeSerialLink:
+    """Modela el modulo: no emite nada antes del primer comando, y cada
+    respuesta suya corresponde a un comando recibido."""
+
+    def __init__(self, responses=()):
+        self.written = []
+        self.responses = list(responses)
+        self._written = threading.Event()
+
+    def write_line(self, line):
+        self.written.append(line)
+        self._written.set()
+
+    def read_line(self):
+        if not self._written.is_set():
+            return None  # el modulo no habla hasta recibir un comando
+        if self.responses:
+            return self.responses.pop(0)
+        return None
+
+
+class TransactionFakeSerial:
+    """Falla si dos writes ocurren en paralelo: la exclusion debe ser
+    compartida entre send y config. Cada comando recibe su propio ok."""
+
+    def __init__(self):
+        self.violations = []
+        self.in_write = False
+        self.pending_replies = 0
+
+    def write_line(self, line):
+        if self.in_write:
+            self.violations.append(line)
+        self.in_write = True
+        time.sleep(0.3)  # agranda la ventana para detectar paralelismo
+        self.in_write = False
+        self.pending_replies += 1
+
+    def read_line(self):
+        if self.pending_replies:
+            self.pending_replies -= 1
+            return '{"t":"ok"}'
+        return None
+
+
+def test_radio_config_and_send_do_not_interleave_on_the_serial_port():
+    serial = TransactionFakeSerial()
+    with TestClient(create_app(serial)) as client:
+        results = {}
+
+        def transact(label):
+            if label == "config":
+                results[label] = client.post(
+                    "/api/radio/config",
+                    json={"ch": 90, "pa": "low", "dr": "1m"},
+                )
+            else:
+                results[label] = client.post("/api/send", json={"text": "hola"})
+
+        threads = [
+            threading.Thread(target=transact, args=(label,))
+            for label in ("config", "send")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    assert serial.violations == []
+    assert all(r.status_code == 200 for r in results.values())
+
+
+def test_post_radio_config_rejects_out_of_range_values_without_touching_serial():
+    # el backend filtra antes del puerto: el modulo ni se entera
+    serial = FakeSerialLink()
+    with TestClient(create_app(serial)) as client:
+        for bad_value in [
+            {"ch": 126, "pa": "low", "dr": "1m"},
+            {"ch": -1, "pa": "low", "dr": "1m"},
+            {"ch": 90, "pa": "turbo", "dr": "1m"},
+            {"ch": 90, "pa": "low", "dr": "10m"},
+        ]:
+            response = client.post("/api/radio/config", json=bad_value)
+
+            assert response.status_code == 422, f"{bad_value} was accepted"
+
+    assert serial.written == []
+
+
+def test_post_radio_config_times_out_when_module_does_not_reply():
+    serial = FakeSerialLink()  # el modulo no responde nunca
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/radio/config",
+            json={"ch": 90, "pa": "low", "dr": "1m"},
+        )
+
+        assert response.status_code == 504
+        assert response.json()["detail"] == "Module did not respond in time"
+
+
+def test_post_radio_config_reports_module_error_and_detail():
+    serial = FakeSerialLink(
+        responses=['{"t":"error","detail":"pa level out of range"}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/radio/config",
+            json={"ch": 90, "pa": "low", "dr": "1m"},
+        )
+
+        assert response.status_code == 502
+        assert (
+            response.json()["detail"]
+            == "Module rejected the configuration: pa level out of range"
+        )
+
+
+def test_post_radio_config_writes_all_three_parameters():
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/radio/config",
+            json={"ch": 90, "pa": "low", "dr": "1m"},
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        # compact JSON, exactamente la linea que el firmware debe parsear
+        assert serial.written == ['{"t":"config","ch":90,"pa":"low","dr":"1m"}']
+
+
+def test_get_radio_config_writes_config_command_and_returns_module_values():
+    serial = FakeSerialLink(
+        responses=['{"t":"config","ch":76,"pa":"max","dr":"250k"}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/radio/config")
+
+        assert response.status_code == 200
+        assert response.json() == {"ch": 76, "pa": "max", "dr": "250k"}
+        assert serial.written == ['{"t":"config"}']
+        assert [json.loads(line) for line in serial.written] == [{"t": "config"}]

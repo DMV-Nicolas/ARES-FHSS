@@ -1,3 +1,4 @@
+import asyncio
 from asyncio import get_running_loop, run_coroutine_threadsafe, wait_for as asyncio_wait_for
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -6,6 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 
+from radio.router import create_radio_router
 from send.router import create_send_router
 from serial_reader import SerialReader
 
@@ -38,6 +40,8 @@ def create_app(serial_link):
 
     loop_holder = {"loop": None}
     reader = SerialReader(serial_link, on_rx=on_rx)
+    # lock compartido por todos los endpoints que hablan por serial
+    serial_transaction = asyncio.Lock()
 
     app = FastAPI(lifespan=lifespan)
 
@@ -45,7 +49,8 @@ def create_app(serial_link):
     def index():
         return FileResponse(WEB_DIR / "index.html")
 
-    app.include_router(create_send_router(serial_link, reader, broadcast))
+    app.include_router(create_send_router(serial_link, reader, broadcast, serial_transaction))
+    app.include_router(create_radio_router(serial_link, reader, serial_transaction))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):
