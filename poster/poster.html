@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Poster FHSS — A1</title>
+<link rel="stylesheet" href="poster.css">
+</head>
+<body>
+
+<header>
+  <div class="head-text">
+    <h1>Enlace táctico anti-jamming mediante salto de frecuencia pseudoaleatorio (FHSS)</h1>
+    <p class="subtitle">Implementación experimental sobre ESP32 + nRF24L01+ en la banda ISM de 2.4&nbsp;GHz</p>
+    <p class="authors">Carlos Javier Cuervo Baracaldo · Nicolas David Moreno Villanueva<br>
+      <span class="meta">Teoría de la Información y Sistemas de Comunicaciones — Oswaldo Rojas Camacho</span></p>
+  </div>
+  <img class="logo-ph" src="assets/unal.png" alt="Universidad Nacional de Colombia">
+</header>
+
+<figure class="strip">
+  <img src="assets/diagrama_sistema.svg" alt="Diagrama de bloques del sistema FHSS">
+  <figcaption>Fig. 1 — Arquitectura del enlace: cadena TX → canal FHSS → RX, con el nodo atacante.</figcaption>
+</figure>
+
+<main class="cols">
+
+  <!-- ============ COLUMNA 1 ============ -->
+  <section class="col">
+    <h2>1 · Introducción y problema</h2>
+    <ul>
+      <li>Un enlace de <strong>frecuencia fija</strong> colapsa ante <em>jamming</em>: el atacante concentra potencia <em>J</em> sobre la portadora y la SINR&nbsp;→&nbsp;0; la capacidad efectiva cae a cero.</li>
+      <li><strong>Objetivo:</strong> implementar y evaluar experimentalmente un enlace FHSS resiliente de 3 nodos (TX, RX, jammer) sobre ESP32&nbsp;+&nbsp;nRF24L01+, cuantificando PDR, BER y throughput.</li>
+      <li>Aporte: validación sobre <strong>radio real de 2.4&nbsp;GHz</strong> (deriva de reloj entre osciladores, coexistencia Wi‑Fi en ISM), no simulación.</li>
+    </ul>
+
+    <h2>2 · Marco teórico</h2>
+    <p class="lead">Capacidad del canal bajo interferencia (Shannon–Hartley):</p>
+    <div class="eq">C = B · log<sub>2</sub><span class="paren">(</span> 1 + <span class="frac"><span class="num">S</span><span class="den">N<sub>0</sub>B + J</span></span><span class="paren">)</span></div>
+    <p class="lead">Ensanchamiento sobre <em>M</em> canales: W<sub>ss</sub> = M·B → ganancia de procesamiento:</p>
+    <div class="eq"><span class="nowrap">G<sub>p</sub>(dB) = 10 · log<sub>10</sub>(M)</span>&nbsp;&nbsp;<span class="nowrap">P<sub>col</sub> = 1/M</span></div>
+    <div class="chips">
+      <div class="chip"><span class="big">64</span><span class="lbl">canales de salto (2.400–2.525 GHz)</span></div>
+      <div class="chip"><span class="big">18.06</span><span class="lbl">dB de ganancia de procesamiento G<sub>p</sub></span></div>
+      <div class="chip"><span class="big">1.56%</span><span class="lbl">colisión instantánea (P<sub>col</sub> = 1/64)</span></div>
+    </div>
+
+    <div class="photo-row">
+      <div class="ph photo-ph" data-label="[FOTO] módulos armados (TX y RX)"></div>
+      <div class="ph photo-ph" data-label="[SCREENSHOT] dashboard de métricas en vivo"></div>
+    </div>
+  </section>
+
+  <!-- ============ COLUMNA 2 ============ -->
+  <section class="col">
+    <h2>3 · Metodología e implementación</h2>
+    <ul>
+      <li><strong>Hardware:</strong> ESP32 DevKit V1 + nRF24L01+ (GFSK 1&nbsp;Mbps, +0&nbsp;dBm, PLL 130&nbsp;µs); regulador 3.3&nbsp;V dedicado con desacoplo contra <em>brownouts</em>.</li>
+      <li><strong>FHSS:</strong> LFSR con semilla precompartida (PSK), M&nbsp;=&nbsp;64 canales, T<sub>hop</sub>&nbsp;=&nbsp;25&nbsp;ms, Auto‑ACK desactivado.</li>
+      <li><strong>Sincronización sin canal de control:</strong> <em>rendezvous</em> inicial + corrección de deriva de reloj en cada trama válida (campo HOP_IDX).</li>
+      <li><strong>FEC:</strong> Hamming(7,4) + CRC en cada trama para colisiones parciales de frecuencia.</li>
+      <li><strong>Instrumentación:</strong> backend Python + dashboard web con métricas en vivo (PDR, BER, canal actual).</li>
+    </ul>
+
+    <table class="frame">
+      <caption>Trama de 32 bytes</caption>
+      <tr><td class="b">0–1</td><td class="b">2–3</td><td class="b">4</td><td class="b">5–28</td><td class="b">29–31</td></tr>
+      <tr>
+        <td>SYNC_ID<br><span class="fn">filtro de red</span></td>
+        <td>SEQ_NUM<br><span class="fn">pérdidas → PDR</span></td>
+        <td>HOP_IDX<br><span class="fn">alineación TX–RX</span></td>
+        <td>PAYLOAD<br><span class="fn">texto o PRBS</span></td>
+        <td>FEC/CRC<br><span class="fn">detecta y corrige</span></td>
+      </tr>
+    </table>
+
+    <p class="lead"><strong>Protocolo de pruebas:</strong> 2&nbsp;m en interior, 2000 paquetes por escenario, medición sobre radio real:</p>
+    <ul>
+      <li><strong>E1 · Línea base:</strong> canal fijo, sin jammer — pérdida natural del entorno ISM.</li>
+      <li><strong>E2 · Canal fijo + jammer puntual:</strong> colapso del enlace de frecuencia fija.</li>
+      <li><strong>E3 · FHSS + jammer puntual:</strong> resiliencia del salto sobre M&nbsp;=&nbsp;64 canales.</li>
+      <li><strong>E4 · FHSS + jammer de barrido:</strong> estrés multi‑canal y efecto de T<sub>hop</sub>.</li>
+    </ul>
+  </section>
+
+  <!-- ============ COLUMNA 3 ============ -->
+  <section class="col">
+    <h2>4 · Resultados</h2>
+    <div class="grid4">
+      <div class="ph chart-ph" data-label="E1 — Línea base"></div>
+      <div class="ph chart-ph" data-label="E2 — Fijo + puntual"></div>
+      <div class="ph chart-ph" data-label="E3 — FHSS + puntual"></div>
+      <div class="ph chart-ph" data-label="E4 — FHSS + barrido"></div>
+    </div>
+    <table class="results">
+      <caption>PDR / BER / throughput por escenario</caption>
+      <tr><th>Escenario</th><th>PDR</th><th>BER</th><th>Throughput</th></tr>
+      <tr><td>1 · Canal fijo</td><td>[TBD]</td><td>[TBD]</td><td>[TBD]</td></tr>
+      <tr><td>2 · Fijo + puntual</td><td>[TBD]</td><td>[TBD]</td><td>[TBD]</td></tr>
+      <tr><td>3 · FHSS + puntual</td><td>[TBD]</td><td>[TBD]</td><td>[TBD]</td></tr>
+      <tr><td>4 · FHSS + barrido</td><td>[TBD]</td><td>[TBD]</td><td>[TBD]</td></tr>
+    </table>
+
+    <h2>5 · Conclusiones</h2>
+    <ul>
+      <li>El canal fijo cae a PDR&nbsp;≈&nbsp;0 ante jamming puntual; FHSS mantiene el enlace con pérdida acotada por P<sub>col</sub>&nbsp;=&nbsp;1/M.</li>
+      <li>El <em>rendezvous</em> y la corrección de deriva logran sincronización sin canal de control dedicado.</li>
+      <li class="pending">[PENDIENTE] Efecto de T<sub>hop</sub> frente a jamming de barrido.</li>
+      <li class="pending">[PENDIENTE] Cierre con el desempeño medido.</li>
+    </ul>
+
+    <h2>6 · Referencias y contacto</h2>
+    <ol class="refs">
+      <li>C. E. Shannon, “A Mathematical Theory of Communication”, <em>Bell Syst. Tech. J.</em>, 1948.</li>
+      <li>D. Tse, P. Viswanath, <em>Fundamentals of Wireless Communication</em>, Cambridge Univ. Press, 2005.</li>
+      <li>Nordic Semiconductor, <em>nRF24L01+ Product Specification</em>.</li>
+    </ol>
+    <div class="footer-row">
+      <img class="qr-img" src="assets/qr_repo.png" alt="QR repositorio">
+      <p class="contact">Repositorio y código:<br><strong>github.com/DMV-Nicolas/ARES-FHSS</strong></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,207 @@
+/* Poster A1 vertical 59.4 × 84.1 cm — 300 DPI al exportar */
+@page { size: 59.4cm 84.1cm; margin: 0; }
+
+:root {
+  --ink: #1b2a4a;      /* navy */
+  --red: #c0392b;      /* jammer / acento */
+  --muted: #5a6b85;
+  --line: #c9d2e0;
+  --soft: #eef2f8;
+  --panel: #f6f8fb;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 59.4cm;
+  height: 84.1cm;
+  background: #ffffff;
+  color: #1d2430;
+  font-family: Helvetica, Arial, "Liberation Sans", sans-serif;
+}
+
+body {
+  padding: 1.3cm;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7cm;
+}
+
+/* ---------- Encabezado ---------- */
+header {
+  display: flex;
+  align-items: center;
+  gap: 1.2cm;
+  border-bottom: 0.28cm solid var(--ink);
+  padding: 0.5cm 0.7cm 0.65cm;
+  background: linear-gradient(180deg, #edf1f8 0%, #ffffff 92%);
+  border-radius: 0.25cm 0.25cm 0 0;
+}
+.head-text { flex: 1; }
+h1 {
+  font-size: 70pt;
+  line-height: 1.08;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.subtitle {
+  font-size: 30pt;
+  color: var(--red);
+  margin-top: 0.3cm;
+  font-weight: bold;
+}
+.authors {
+  margin-top: 0.4cm;
+  font-size: 24pt;
+  font-weight: bold;
+}
+.authors .meta { font-size: 20pt; font-weight: normal; color: var(--muted); }
+.logo-ph { width: 7.2cm; flex: none; }
+
+/* ---------- Franja del diagrama ---------- */
+figure.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25cm;
+  background: var(--panel);
+  border: 0.05cm solid var(--line);
+  border-radius: 0.25cm;
+  padding: 0.35cm 0.35cm 0.2cm;
+}
+figure.strip img { width: 100%; }
+figcaption { font-size: 20pt; color: var(--muted); text-align: center; }
+
+/* ---------- Columnas ---------- */
+.cols {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 1.1cm;
+  min-height: 0;
+}
+.col { display: flex; flex-direction: column; gap: 0.4cm; min-width: 0; }
+
+h2 {
+  font-size: 34pt;
+  color: #ffffff;
+  background: var(--ink);
+  padding: 0.26cm 0.5cm;
+  border-radius: 0.18cm;
+  margin-top: 0.2cm;
+}
+
+/* ---------- Texto ---------- */
+ul, ol { padding-left: 0.8cm; display: flex; flex-direction: column; gap: 0.24cm; }
+li { font-size: 22pt; line-height: 1.26; }
+strong { color: var(--ink); }
+em { color: var(--red); font-style: normal; font-weight: bold; }
+.lead { font-size: 22pt; line-height: 1.26; }
+.pending { color: var(--muted); font-style: italic; }
+.refs li { font-size: 19pt; }
+
+/* ---------- Ecuaciones ---------- */
+.eq {
+  font-size: 28pt;
+  font-style: italic;
+  font-family: "Liberation Serif", Georgia, serif;
+  color: var(--ink);
+  background: var(--panel);
+  border: 0.05cm solid var(--line);
+  border-left: 0.18cm solid var(--ink);
+  border-radius: 0.18cm;
+  padding: 0.4cm 0.5cm;
+  text-align: center;
+  line-height: 1.3;
+}
+.eq sub { font-size: 0.62em; }
+.frac {
+  display: inline-block;
+  vertical-align: middle;
+  text-align: center;
+  margin: 0 0.15cm;
+  line-height: 1.15;
+}
+.frac .num { display: block; border-bottom: 0.07cm solid var(--ink); padding: 0 0.3cm; }
+.frac .den { display: block; padding: 0 0.3cm; }
+.paren { font-size: 1.45em; color: var(--ink); vertical-align: middle; }
+
+/* ---------- Chips de cifras ---------- */
+.chips { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5cm; }
+.chip {
+  background: var(--ink);
+  color: #ffffff;
+  border-radius: 0.22cm;
+  padding: 0.5cm 0.4cm;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2cm;
+}
+.chip .big { font-size: 36pt; font-weight: bold; line-height: 1; }
+.chip .lbl { font-size: 15pt; line-height: 1.2; color: #d7deea; }
+
+/* ---------- Tablas ---------- */
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+caption {
+  caption-side: top;
+  font-size: 22pt;
+  font-weight: bold;
+  color: var(--ink);
+  text-align: left;
+  padding-bottom: 0.25cm;
+}
+.frame td, .results th, .results td {
+  border: 0.05cm solid var(--line);
+  padding: 0.2cm 0.2cm;
+  font-size: 20pt;
+  text-align: center;
+  line-height: 1.2;
+  word-wrap: break-word;
+}
+.frame .b { background: var(--ink); color: #ffffff; font-weight: bold; font-size: 19pt; }
+.frame td { font-size: 18pt; }
+.frame .fn { font-size: 12pt; color: var(--muted); }
+.results th { background: var(--ink); color: #ffffff; font-size: 20pt; }
+.results tr:nth-child(2) td, .results tr:nth-child(4) td { background: var(--panel); }
+.results th:nth-child(1), .results td:nth-child(1) { width: 34%; }
+.results th:nth-child(2), .results td:nth-child(2) { width: 20%; }
+.results th:nth-child(3), .results td:nth-child(3) { width: 20%; }
+.results th:nth-child(4), .results td:nth-child(4) { width: 26%; }
+.nowrap { white-space: nowrap; }
+
+/* ---------- Placeholders ---------- */
+.ph {
+  border: 0.08cm dashed var(--muted);
+  border-radius: 0.2cm;
+  background: repeating-linear-gradient(45deg, #ffffff, #ffffff 0.6cm, var(--soft) 0.6cm, var(--soft) 1.2cm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 24pt;
+  font-weight: bold;
+}
+.ph::before { content: attr(data-label); padding: 0 1cm; }
+.photo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5cm;
+}
+.photo-ph { height: 9.3cm; font-size: 19pt; }
+.chart-ph { height: 5.8cm; font-size: 19pt; }
+.qr-img { width: 4cm; height: 4cm; flex: none; }
+.footer-row {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.7cm;
+}
+.contact { font-size: 20pt; color: var(--muted); }
+
+/* ---------- Grid 2×2 de resultados ---------- */
+.grid4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5cm;
+}

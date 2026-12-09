@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1460 440" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1b2a4a"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5a6b85"/>
+    </marker>
+  </defs>
+
+  <!-- ===== Jammer (sobre el canal) ===== -->
+  <g>
+    <rect x="460" y="8" width="340" height="52" rx="8" fill="#c0392b"/>
+    <text x="630" y="33" font-size="22" font-weight="bold" fill="#ffffff" text-anchor="middle">JAMMER (nodo 3)</text>
+    <text x="630" y="52" font-size="15" fill="#ffffff" text-anchor="middle">puntual · barrido · multicanal</text>
+    <line x1="630" y1="62" x2="630" y2="104" stroke="#c0392b" stroke-width="4" marker-end="url(#arrowRed)"/>
+    <text x="646" y="90" font-size="16" fill="#c0392b">potencia J</text>
+  </g>
+
+  <!-- ===== Nodo TX ===== -->
+  <g>
+    <rect x="10" y="110" width="420" height="210" rx="10" fill="#f8fafc" stroke="#1b2a4a" stroke-width="3"/>
+    <rect x="10" y="110" width="420" height="42" rx="10" fill="#1b2a4a"/>
+    <rect x="10" y="136" width="420" height="16" fill="#1b2a4a"/>
+    <text x="220" y="139" font-size="22" font-weight="bold" fill="#ffffff" text-anchor="middle">NODO TX — Transmisor</text>
+    <text x="220" y="172" font-size="15" font-weight="bold" fill="#1b2a4a" text-anchor="middle">ESP32 + nRF24L01+</text>
+
+    <rect x="40" y="184" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="122" y="216" font-size="16" fill="#ffffff" text-anchor="middle">Fuente: texto/PRBS</text>
+    <line x1="207" y1="210" x2="233" y2="210" stroke="#1b2a4a" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <rect x="235" y="184" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="317" y="216" font-size="16" fill="#ffffff" text-anchor="middle">Hamming(7,4)+CRC</text>
+    <path d="M 318 236 L 318 244 L 122 244 L 122 250" fill="none" stroke="#1b2a4a" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <rect x="40" y="252" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="122" y="284" font-size="16" fill="#ffffff" text-anchor="middle">GFSK 1 Mbps</text>
+
+    <rect x="235" y="252" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="317" y="284" font-size="16" fill="#ffffff" text-anchor="middle">LFSR · M = 64</text>
+  </g>
+
+  <!-- flecha TX -> canal -->
+  <line x1="430" y1="278" x2="466" y2="278" stroke="#1b2a4a" stroke-width="4" marker-end="url(#arrow)"/>
+  <text x="449" y="302" font-size="14" fill="#5a6b85" text-anchor="middle">32 B</text>
+
+  <!-- ===== Canal FHSS ===== -->
+  <g>
+    <rect x="470" y="110" width="320" height="210" rx="10" fill="none" stroke="#1b2a4a" stroke-width="3" stroke-dasharray="9 7"/>
+    <text x="630" y="140" font-size="21" font-weight="bold" fill="#1b2a4a" text-anchor="middle">Canal inalámbrico 2.4 GHz</text>
+    <text x="630" y="162" font-size="15" fill="#5a6b85" text-anchor="middle">M = 64 canales · T_hop = 25 ms</text>
+
+    <rect x="505" y="172" width="250" height="56" rx="6" fill="none" stroke="#5a6b85" stroke-width="2.5"/>
+    <line x1="536" y1="172" x2="536" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="567" y1="172" x2="567" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="598" y1="172" x2="598" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="630" y1="172" x2="630" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="661" y1="172" x2="661" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="692" y1="172" x2="692" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <line x1="723" y1="172" x2="723" y2="228" stroke="#5a6b85" stroke-width="2"/>
+    <rect x="598" y="172" width="31" height="56" fill="#1b2a4a"/>
+    <rect x="661" y="172" width="31" height="56" fill="#1b2a4a" opacity="0.3"/>
+
+    <line x1="505" y1="240" x2="750" y2="240" stroke="#5a6b85" stroke-width="2.5" marker-end="url(#arrowMuted)"/>
+    <text x="505" y="260" font-size="13" fill="#5a6b85" text-anchor="middle">2.400</text>
+    <text x="750" y="260" font-size="13" fill="#5a6b85" text-anchor="middle">2.525 GHz</text>
+
+    <text x="630" y="282" font-size="14" fill="#5a6b85" text-anchor="middle">salto pseudoaleatorio LFSR · misma semilla PSK</text>
+    <text x="630" y="306" font-size="17" font-weight="bold" fill="#1b2a4a" text-anchor="middle">P_col = 1/M ≈ 1.56%</text>
+  </g>
+
+  <!-- flecha canal -> RX -->
+  <line x1="790" y1="278" x2="1026" y2="278" stroke="#1b2a4a" stroke-width="4" marker-end="url(#arrow)"/>
+  <text x="909" y="302" font-size="14" fill="#5a6b85" text-anchor="middle">32 B</text>
+
+  <text x="730" y="344" font-size="16" fill="#5a6b85" text-anchor="middle">rendezvous inicial + corrección de deriva de reloj por trama (HOP_IDX)</text>
+
+  <!-- ===== Nodo RX ===== -->
+  <g>
+    <rect x="1030" y="110" width="420" height="210" rx="10" fill="#f8fafc" stroke="#1b2a4a" stroke-width="3"/>
+    <rect x="1030" y="110" width="420" height="42" rx="10" fill="#1b2a4a"/>
+    <rect x="1030" y="136" width="420" height="16" fill="#1b2a4a"/>
+    <text x="1240" y="139" font-size="22" font-weight="bold" fill="#ffffff" text-anchor="middle">NODO RX — Receptor</text>
+    <text x="1240" y="172" font-size="15" font-weight="bold" fill="#1b2a4a" text-anchor="middle">ESP32 + nRF24L01+</text>
+
+    <rect x="1070" y="184" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="1152" y="216" font-size="16" fill="#ffffff" text-anchor="middle">Réplica LFSR (PSK)</text>
+    <line x1="1237" y1="210" x2="1263" y2="210" stroke="#1b2a4a" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <rect x="1265" y="184" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="1347" y="216" font-size="15" fill="#ffffff" text-anchor="middle">GFSK demod · SYNC_ID</text>
+    <path d="M 1348 236 L 1348 244 L 1152 244 L 1152 250" fill="none" stroke="#1b2a4a" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <rect x="1070" y="252" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="1152" y="284" font-size="16" fill="#ffffff" text-anchor="middle">FEC+CRC · PDR/BER</text>
+
+    <rect x="1265" y="252" width="165" height="52" rx="6" fill="#1b2a4a"/>
+    <text x="1347" y="284" font-size="16" fill="#ffffff" text-anchor="middle">Destino táctico</text>
+  </g>
+
+  <!-- leyenda -->
+  <g font-size="15" fill="#5a6b85">
+    <rect x="10" y="400" width="16" height="16" fill="#1b2a4a"/>
+    <text x="34" y="414">enlace útil</text>
+    <rect x="150" y="400" width="16" height="16" fill="#c0392b"/>
+    <text x="174" y="414">interferencia intencional</text>
+    <rect x="398" y="400" width="16" height="16" fill="none" stroke="#5a6b85" stroke-width="2"/>
+    <text x="422" y="414">control / sincronización</text>
+  </g>
+</svg>
