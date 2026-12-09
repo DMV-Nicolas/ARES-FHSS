@@ -18,10 +18,50 @@
  *   In:  {"t":"tx","text":"hola"}
  *        {"t":"config"}                               <- report current radio config
  *        {"t":"config","ch":90,"pa":"low","dr":"1m"}  <- apply new values
+ *        {"t":"fhss"}                                 <- report current FHSS params
+ *        {"t":"fhss","seed":1234,"m":20,"thop":250}   <- apply new values
  *   Out: {"t":"ok"}  |  {"t":"error","detail":"..."}
  *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
  *        {"t":"config","ch":76,"pa":"max","dr":"250k"}  <- current values
+ *        {"t":"fhss","seed":1,"m":20,"thop":250}  <- current FHSS values
  *
+ * FHSS (stories #4/#5): both nodes share seed, M and T_hop. A 16-bit
+ * Galois LFSR (taps 16,14,13,11, mask 0xB400, period 65535) seeded with
+ * "seed" picks M distinct channels out of 0..124; the node advances one
+ * table entry every T_hop ms.
+ *
+ * Rendezvous (no dedicated control channel):
+ *   - Unlocked (no contact yet): the node scans the sequence, dwelling
+ *     2*T_hop per channel split in 4 sub-slots, and sends an unsynced
+ *     'S' beacon (frame[4]=1, seq = its scan index) in one RANDOM
+ *     sub-slot per dwell; randomness decorrelates two nodes that happen
+ *     to align, otherwise their beacons would collide forever.
+ *   - A node hearing any 'S' while unlocked locks to it: anchor = now,
+ *     hop index = frame seq, and answers ONE anchor-reply 'S'
+ *     (frame[4]=2) on the same channel. The original beacon sender
+ *     hears that reply and locks too; the chain stops because locked
+ *     nodes never answer.
+ *   - frame[4] marks the 'S' kind: 0 = boundary beacon (locked node,
+ *     sent at its hop start, so its arrival marks that boundary),
+ *     1 = unsynced scanner beacon (unlocked, mid-dwell; locked nodes
+ *     ignore it), 2 = anchor reply (sent mid-dwell; hard re-anchor,
+ *     no phase correction).
+ *   - Locked nodes also emit one boundary beacon every HOP_SYNC_EVERY
+ *     hops, so a fresh scanner can find a running node.
+ *   - Text queued while unlocked ("tx" before rendezvous) is sent once,
+ *     at the first hop start after locking, so it is not lost on a
+ *     channel the peer is not listening to.
+ *
+ * Clock drift (story #6): every frame is transmitted at the sender's
+ * hop start (queued "tx" included, so a send may take up to T_hop),
+ * which makes the arrival time of EVERY valid frame a phase reference.
+ * On each valid frame received while locked, the receiver measures
+ * error = (arrival - TX_LATENCY_MS) - own hop boundary and nudges its
+ * next hop time by half the error, clamped to +-T_hop/4. Boundary
+ * beacons and messages also let the receiver re-adopt the sender's hop
+ * index, so a node that lost its position self-heals.
+ *
+
  * Radio config is not persisted: on reset the module returns to the
  * setup() values (story #3 out of scope). Both operators must set the
  * same values on their nodes for the link to keep working.
@@ -57,12 +97,46 @@ int current_ch = CANAL;
 String current_pa = "max";
 String current_dr = "250k";
 
+// FHSS params (story #4): stored and reported; the actual hopping is
+// story #5. Defaults match the backend's documented ranges.
+int fhss_seed = 1;
+int fhss_m = 20;
+int fhss_thop_ms = 250;
+
+// FHSS runtime (story #5). hop_table holds the M distinct channels of
+// the sequence; hop_index advances every T_hop when locked, and doubles
+// as the scan index while unlocked.
+const uint16_t LFSR_MASK = 0xB400;  // x^16+x^14+x^13+x^11+1, maximal
+const uint8_t SCAN_SUBSLOTS = 4;    // 2*T_hop dwell split in sub-slots
+const uint8_t HOP_SYNC_EVERY = 8;   // boundary beacon every N hops
+// Estimated airtime + turnaround of one 16-byte frame at 250 kbps; the
+// drift correction subtracts it from every arrival time (tunable).
+const unsigned long TX_LATENCY_MS = 2;
+
+bool fhss_on = false;
+bool locked = false;
+uint8_t hop_table[125];
+int hop_count = 0;
+int hop_index = 0;
+unsigned long next_hop_at = 0;
+int scan_subslot = 0;
+int scan_slot = 0;
+unsigned long subslot_end_at = 0;
+String pending_text = "";
+bool has_pending_text = false;
+String outgoing_text = "";
+bool has_outgoing_text = false;
+
 bool is_tx_command(const String& line) {
     return line.indexOf("\"t\":\"tx\"") >= 0;
 }
 
 bool is_config_command(const String& line) {
     return line.indexOf("\"t\":\"config\"") >= 0;
+}
+
+bool is_fhss_command(const String& line) {
+    return line.indexOf("\"t\":\"fhss\"") >= 0;
 }
 
 // Minimal extraction of the "text":"..." value. The walking skeleton
@@ -127,19 +201,9 @@ int extract_int(const String& line, const char* key) {
     return negative ? -value : value;
 }
 
-void receive() {
-    if (!radio.available()) {
-        return;
-    }
-
-    uint8_t frame[FRAME_SIZE];
-    radio.read(frame, FRAME_SIZE);
-
-    // trama invalida (version o SYNC_ID equivocado): no se muestra;
-    // aqui no hay CRC/FEC todavia (backlog #8), solo se descarta
-    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID || frame[3] != 'M') {
-        return;
-    }
+// Shared by the fixed-channel receive() and the FHSS receive_fhss():
+// prints the incoming message as a serial line (stories #1/#2 format).
+void deliver_message(const uint8_t* frame) {
     uint8_t length = frame[4];
     if (length > TEXT_SIZE) {
         return;
@@ -153,6 +217,22 @@ void receive() {
     Serial.print(",\"text\":\"");
     Serial.print(text);
     Serial.println("\"}");
+}
+
+void receive() {
+    if (!radio.available()) {
+        return;
+    }
+
+    uint8_t frame[FRAME_SIZE];
+    radio.read(frame, FRAME_SIZE);
+
+    // trama invalida (version o SYNC_ID equivocado): no se muestra;
+    // aqui no hay CRC/FEC todavia (backlog #8), solo se descarta
+    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID || frame[3] != 'M') {
+        return;
+    }
+    deliver_message(frame);
 }
 
 void transmit(const String& text) {
@@ -242,6 +322,264 @@ void handle_config(const String& line) {
     reply("{\"t\":\"ok\"}");
 }
 
+// ---- FHSS engine (story #5) ----
+
+// Turns the seed into the hop sequence: advance the 16-bit LFSR and
+// collect fhss_m distinct channels out of 0..124 (the LFSR period,
+// 65535, is far larger than 125, so the loop always terminates).
+void build_hop_table() {
+    uint16_t state = (uint16_t)fhss_seed;
+    bool seen[125] = {false};
+    hop_count = 0;
+    while (hop_count < fhss_m) {
+        state = (state >> 1) ^ ((state & 1) ? LFSR_MASK : 0);
+        uint8_t channel = state % 125;
+        if (!seen[channel]) {
+            seen[channel] = true;
+            hop_table[hop_count++] = channel;
+        }
+    }
+}
+
+void tune_channel(uint8_t channel) {
+    radio.stopListening();
+    radio.setChannel(channel);
+    radio.startListening();
+}
+
+// 'S' frame: seq carries the sender's hop index; frame[4] is the kind:
+// 0 = boundary beacon (locked, at hop start), 1 = scanner beacon
+// (unlocked, mid-dwell), 2 = anchor reply (unlocked -> locked).
+void send_sync(int index, uint8_t kind) {
+    uint8_t frame[FRAME_SIZE] = {0};
+    frame[0] = PROTOCOL_VERSION;
+    frame[1] = (uint8_t)index;
+    frame[2] = SYNC_ID;
+    frame[3] = 'S';
+    frame[4] = kind;
+    radio.stopListening();
+    radio.write(frame, FRAME_SIZE);
+    radio.startListening();
+}
+
+void flush_pending_text() {
+    if (!has_pending_text) {
+        return;
+    }
+    // sale recien en el proximo inicio de salto: toda trama marca el
+    // borde del emisor (story #6)
+    outgoing_text = pending_text;
+    has_outgoing_text = true;
+    has_pending_text = false;
+}
+
+// Adopt a peer's sequence position: anchor = now, index = its index.
+void lock_to(int index) {
+    locked = true;
+    hop_index = index % hop_count;
+    tune_channel(hop_table[hop_index]);
+    unsigned long now = millis();
+    // la llegada marco el borde del emisor (o su anclaje): el nuestro
+    // arranca desde ese instante, compensando la latencia estimada
+    next_hop_at = (now > TX_LATENCY_MS)
+                      ? now - TX_LATENCY_MS + fhss_thop_ms
+                      : now + fhss_thop_ms;
+}
+
+// story #6: every frame is sent at the sender's hop start, so its
+// arrival marks that boundary. error = sender's boundary minus ours;
+// both live inside the same T_hop window, so no wrap is needed.
+void correct_drift(unsigned long now) {
+    if (now <= TX_LATENCY_MS) {
+        return;
+    }
+    long sender_boundary = (long)(now - TX_LATENCY_MS);
+    long our_boundary = (long)(next_hop_at - fhss_thop_ms);
+    long error = sender_boundary - our_boundary;
+    // correccion proporcional (mitad del error), acotada a +-T_hop/4:
+    // sigue la deriva del cristal sin tragarse el jitter de llegada
+    long nudge = error / 2;
+    long limit = fhss_thop_ms / 4;
+    if (nudge > limit) {
+        nudge = limit;
+    }
+    if (nudge < -limit) {
+        nudge = -limit;
+    }
+    next_hop_at += nudge;
+}
+
+// Locked schedule: advance one entry every T_hop; at each hop start
+// emit the periodic boundary beacon (every HOP_SYNC_EVERY hops) and
+// any queued message, so every frame marks the boundary (story #6).
+void locked_tick() {
+    unsigned long now = millis();
+    if (now < next_hop_at) {
+        return;
+    }
+    // very late (a long blocking command): re-anchor instead of bouncing
+    if (now - next_hop_at > 4UL * fhss_thop_ms) {
+        next_hop_at = now;
+    }
+    hop_index = (hop_index + 1) % hop_count;
+    tune_channel(hop_table[hop_index]);
+    next_hop_at += fhss_thop_ms;
+    if (hop_index % HOP_SYNC_EVERY == 0) {
+        send_sync(hop_index, 0);  // boundary beacon
+    }
+    if (has_outgoing_text) {
+        has_outgoing_text = false;
+        transmit(outgoing_text);  // tambien al inicio del salto
+    }
+}
+
+// Unlocked scan: dwell 2*T_hop per channel, split in SCAN_SUBSLOTS
+// sub-slots of T_hop/2; the unsynced beacon goes out in one RANDOM
+// sub-slot (see header comment). Text is not sent here: an unlocked
+// 'M' cannot be locked onto by the peer, so it waits for the lock.
+void scan_tick() {
+    unsigned long now = millis();
+    if (now < subslot_end_at) {
+        return;
+    }
+    if (scan_subslot == scan_slot) {
+        send_sync(hop_index, 1);  // hop_index is the scan index here
+    }
+    scan_subslot++;
+    if (scan_subslot < SCAN_SUBSLOTS) {
+        subslot_end_at = now + fhss_thop_ms / 2;
+        return;
+    }
+    scan_subslot = 0;
+    scan_slot = random(SCAN_SUBSLOTS);
+    hop_index = (hop_index + 1) % hop_count;
+    tune_channel(hop_table[hop_index]);
+    subslot_end_at = now + fhss_thop_ms / 2;
+}
+
+// Radio reception in FHSS mode: sync logic for 'S', delivery plus
+// drift correction for every valid frame (story #6).
+void receive_fhss() {
+    if (!radio.available()) {
+        return;
+    }
+    uint8_t frame[FRAME_SIZE];
+    radio.read(frame, FRAME_SIZE);
+    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) {
+        return;
+    }
+    if (frame[3] == 'S') {
+        int index = frame[1];
+        uint8_t kind = frame[4];
+        if (!locked) {
+            lock_to(index);
+            send_sync(hop_index, 2);  // one anchor reply per contact
+            flush_pending_text();
+        } else if (kind == 2) {
+            lock_to(index);  // la respuesta no marca borde: re-ancla duro
+        } else if (kind == 0) {
+            // baliza de borde: re-adota el indice y corrige la fase
+            hop_index = index % hop_count;
+            tune_channel(hop_table[hop_index]);
+            correct_drift(millis());
+        }
+        // kind == 1 (escaneo): indice sin significado, se ignora
+        return;
+    }
+    if (frame[3] == 'M') {
+        if (locked) {
+            // 'M' alineado tambien sale al inicio del salto: corrige
+            correct_drift(millis());
+        }
+        deliver_message(frame);
+    }
+}
+
+void fhss_set_mode(bool on) {
+    if (on) {
+        build_hop_table();
+        fhss_on = true;
+        locked = false;
+        hop_index = 0;
+        scan_subslot = 0;
+        scan_slot = random(SCAN_SUBSLOTS);
+        tune_channel(hop_table[0]);
+        subslot_end_at = millis() + fhss_thop_ms / 2;
+    } else {
+        fhss_on = false;
+        locked = false;
+        // back to the fixed channel from the radio config
+        radio.stopListening();
+        radio.setChannel(current_ch);
+        radio.setDataRate((rf24_datarate_e)dr_to_rate(current_dr));
+        radio.setPALevel((rf24_pa_dbm_e)pa_to_level(current_pa));
+        radio.openWritingPipe(DIRECCION);
+        radio.openReadingPipe(1, DIRECCION);
+        radio.startListening();
+    }
+}
+
+void handle_fhss(const String& line) {
+    bool has_seed = line.indexOf("\"seed\":") >= 0;
+    bool has_m = line.indexOf("\"m\":") >= 0;
+    bool has_thop = line.indexOf("\"thop\":") >= 0;
+    bool has_mode = line.indexOf("\"mode\":\"") >= 0;
+
+    if (!has_seed && !has_m && !has_thop && !has_mode) {
+        // without values: report the current FHSS params
+        reply("{\"t\":\"fhss\",\"seed\":" + String(fhss_seed) +
+              ",\"m\":" + String(fhss_m) +
+              ",\"thop\":" + String(fhss_thop_ms) +
+              ",\"mode\":\"" + (fhss_on ? "on" : "off") + "\"}");
+        return;
+    }
+    if ((has_seed || has_m || has_thop) && !(has_seed && has_m && has_thop)) {
+        reply("{\"t\":\"error\",\"detail\":\"fhss needs seed, m and thop\"}");
+        return;
+    }
+
+    int seed = extract_int(line, "seed");
+    int m = extract_int(line, "m");
+    int thop = extract_int(line, "thop");
+
+    // validate everything BEFORE storing: an out-of-range value must
+    // leave the current params untouched (same rule as radio config)
+    if (has_seed && (seed < 1 || seed > 65535)) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid seed\"}");
+        return;
+    }
+    if (has_seed && (m < 2 || m > 125)) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid m\"}");
+        return;
+    }
+    if (has_seed && (thop < 20 || thop > 10000)) {
+        reply("{\"t\":\"error\",\"detail\":\"invalid thop\"}");
+        return;
+    }
+    bool mode_on = fhss_on;
+    if (has_mode) {
+        String mode = extract_value(line, "mode");
+        if (mode != "on" && mode != "off") {
+            reply("{\"t\":\"error\",\"detail\":\"invalid mode\"}");
+            return;
+        }
+        mode_on = (mode == "on");
+    }
+
+    if (has_seed) {
+        fhss_seed = seed;
+        fhss_m = m;
+        fhss_thop_ms = thop;
+    }
+    if (fhss_on && has_seed) {
+        // params changed while hopping: restart the scan with the new table
+        fhss_set_mode(true);
+    } else if (has_mode && mode_on != fhss_on) {
+        fhss_set_mode(mode_on);
+    }
+    reply("{\"t\":\"ok\"}");
+}
+
 void setup() {
     Serial.begin(115200);
     delay(800);
@@ -267,12 +605,21 @@ void setup() {
 
 void loop() {
     // Ojo: la RX FIFO del nRF24L01+ guarda solo 3 tramas y este sondeo
-    // corre cada ~5ms; trafico mas rapido que eso descarta tramas en
+    // corre cada ~2ms; trafico mas rapido que eso descarta tramas en
     // silencio. Antes de la historia #7 (PDR) conviene IRQ por pin.
-    receive();  // sondeo continuo de la radio
+    if (fhss_on) {
+        if (locked) {
+            locked_tick();
+        } else {
+            scan_tick();
+        }
+        receive_fhss();
+    } else {
+        receive();  // sondeo continuo de la radio (canal fijo)
+    }
 
     if (!Serial.available()) {
-        delay(5);
+        delay(2);
         return;
     }
 
@@ -292,12 +639,33 @@ void loop() {
             reply("{\"t\":\"error\",\"detail\":\"text too long\"}");
             return;
         }
-        transmit(text);
+        if (fhss_on && !locked) {
+            // sin contacto todavia: una 'M' suelta no puede enganchar al
+            // par, asi que espera al rendezvous y sale recien alineada
+            pending_text = text;
+            has_pending_text = true;
+            reply("{\"t\":\"ok\"}");
+            return;
+        }
+        if (fhss_on) {
+            // alineado: sale al inicio del proximo salto (toda trama
+            // marca el borde del emisor, story #6); hasta T_hop de demora
+            outgoing_text = text;
+            has_outgoing_text = true;
+            reply("{\"t\":\"ok\"}");
+            return;
+        }
+        transmit(text);  // canal fijo: inmediato (story #1)
         return;
     }
 
     if (is_config_command(line)) {
         handle_config(line);
+        return;
+    }
+
+    if (is_fhss_command(line)) {
+        handle_fhss(line);
         return;
     }
 

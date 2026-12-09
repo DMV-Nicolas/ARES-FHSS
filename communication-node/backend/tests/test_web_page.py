@@ -37,6 +37,32 @@ def test_web_page_shows_the_radio_section_with_three_controls_and_apply_button()
     assert "/api/radio/config" in response.text
 
 
+def test_web_page_has_an_fhss_section_with_seed_m_thop_and_apply_button():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="fhss-seed"' in response.text
+    assert 'id="fhss-m"' in response.text
+    assert 'id="fhss-thop"' in response.text
+    assert 'id="fhss-apply"' in response.text
+    # la web pide la config FHSS vigente del modulo al abrirse
+    assert "/api/fhss/config" in response.text
+
+
+def test_web_page_fhss_section_has_a_mode_switch():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="fhss-mode"' in response.text
+    # canal fijo y salto como opciones del selector
+    assert 'value="off"' in response.text
+    assert 'value="on"' in response.text
+
+
 def test_web_page_has_an_incoming_messages_list():
     client = TestClient(create_app(FakeSerialLink()))
 

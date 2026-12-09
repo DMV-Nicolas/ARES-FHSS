@@ -53,6 +53,64 @@ def create_radio_router(serial_link, reader, serial_transaction):
                 )
             return value
 
+    # Rangos de FHSS: semilla LFSR de 16 bits (0 es estado muerto), M
+    # canales dentro de los 125 del nRF24L01+ y T_hop en ms con un piso
+    # que evita saltos mas rapidos que el ciclo de recepcion.
+    MIN_SEED = 1
+    MAX_SEED = 65535
+    MIN_HOP_CHANNELS = 2
+    MIN_HOP_INTERVAL_MS = 20
+    MAX_HOP_INTERVAL_MS = 10000
+
+    class FhssConfig(BaseModel):
+        seed: int | None = None
+        m: int | None = None
+        thop: int | None = None
+        mode: str | None = None
+
+        @field_validator("mode")
+        @classmethod
+        def is_a_mode(cls, value):
+            if value is None:
+                return value
+            if value not in ("on", "off"):
+                raise ValueError("mode must be on or off")
+            return value
+
+        @field_validator("seed")
+        @classmethod
+        def in_seed_range(cls, value):
+            if value is None:
+                return value
+            if not MIN_SEED <= value <= MAX_SEED:
+                raise ValueError(
+                    f"seed must be between {MIN_SEED} and {MAX_SEED}"
+                )
+            return value
+
+        @field_validator("m")
+        @classmethod
+        def in_channel_count_range(cls, value):
+            if value is None:
+                return value
+            if not MIN_HOP_CHANNELS <= value <= MAX_CHANNEL:
+                raise ValueError(
+                    f"m must be between {MIN_HOP_CHANNELS} and {MAX_CHANNEL}"
+                )
+            return value
+
+        @field_validator("thop")
+        @classmethod
+        def in_hop_interval_range(cls, value):
+            if value is None:
+                return value
+            if not MIN_HOP_INTERVAL_MS <= value <= MAX_HOP_INTERVAL_MS:
+                raise ValueError(
+                    "thop must be between "
+                    f"{MIN_HOP_INTERVAL_MS} and {MAX_HOP_INTERVAL_MS} ms"
+                )
+            return value
+
     async def transact(write_payload):
         """Escribe un comando y devuelve su linea de respuesta (o None)."""
         loop = asyncio.get_running_loop()
@@ -93,6 +151,32 @@ def create_radio_router(serial_link, reader, serial_transaction):
         reply = reply_or_raise(await transact(payload))
         if reply.get("t") != "ok":
             message = "Module rejected the configuration"
+            module_detail = reply.get("detail")
+            if module_detail:
+                message += f": {module_detail}"
+            raise HTTPException(status_code=502, detail=message)
+        return {"status": "ok"}
+
+    @router.get("/api/fhss/config")
+    async def get_fhss_config():
+        reply = reply_or_raise(await transact('{"t":"fhss"}'))
+        return {key: value for key, value in reply.items() if key != "t"}
+
+    @router.post("/api/fhss/config")
+    async def set_fhss_config(config: FhssConfig):
+        payload = json.dumps(
+            {key: value for key, value in {
+                "t": "fhss",
+                "seed": config.seed,
+                "m": config.m,
+                "thop": config.thop,
+                "mode": config.mode,
+            }.items() if value is not None},
+            separators=(",", ":"),
+        )
+        reply = reply_or_raise(await transact(payload))
+        if reply.get("t") != "ok":
+            message = "Module rejected the FHSS configuration"
             module_detail = reply.get("detail")
             if module_detail:
                 message += f": {module_detail}"

@@ -45,6 +45,26 @@
   </p>
   <button id="radio-apply">Aplicar</button>
 
+  <h2>FHSS</h2>
+  <p>
+    <label>Modo
+      <select id="fhss-mode">
+        <option value="off">canal fijo</option>
+        <option value="on">saltando</option>
+      </select>
+    </label>
+  </p>
+  <p>
+    <label>Semilla LFSR <input id="fhss-seed" type="number" min="1" max="65535"></label>
+  </p>
+  <p>
+    <label>Canales (M) <input id="fhss-m" type="number" min="2" max="125"></label>
+  </p>
+  <p>
+    <label>T_hop (ms) <input id="fhss-thop" type="number" min="20" max="10000"></label>
+  </p>
+  <button id="fhss-apply">Aplicar</button>
+
   <script>
     const statusEl = document.getElementById("status");
     const textEl = document.getElementById("text");
@@ -97,6 +117,51 @@
 
     document.getElementById("radio-apply").addEventListener("click", applyRadioConfig);
     loadRadioConfig();
+
+    // configuracion FHSS: al abrir, se muestra la vigente del modulo
+    const seedEl = document.getElementById("fhss-seed");
+    const mEl = document.getElementById("fhss-m");
+    const thopEl = document.getElementById("fhss-thop");
+    const modeEl = document.getElementById("fhss-mode");
+
+    async function loadFhssConfig() {
+      try {
+        const config = await (await fetch("/api/fhss/config")).json();
+        seedEl.value = config.seed;
+        mEl.value = config.m;
+        thopEl.value = config.thop;
+        modeEl.value = config.mode;
+      } catch {
+        show("error: no se pudo leer la configuración FHSS del módulo");
+      }
+    }
+
+    async function applyFhssConfig() {
+      show("aplicando...");
+      try {
+        const response = await fetch("/api/fhss/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            seed: Number(seedEl.value),
+            m: Number(mEl.value),
+            thop: Number(thopEl.value),
+            mode: modeEl.value,
+          }),
+        });
+        if (response.ok) {
+          show("configuración FHSS aplicada");
+        } else {
+          const error = await response.json();
+          show("error: " + error.detail);
+        }
+      } catch {
+        show("error: no se pudo contactar al backend");
+      }
+    }
+
+    document.getElementById("fhss-apply").addEventListener("click", applyFhssConfig);
+    loadFhssConfig();
 
     async function send() {
       show("enviando...");

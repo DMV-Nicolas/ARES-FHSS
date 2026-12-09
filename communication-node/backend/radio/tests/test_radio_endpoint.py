@@ -54,6 +54,108 @@ class TransactionFakeSerial:
         return None
 
 
+def test_post_fhss_config_writes_seed_m_and_thop_to_the_module():
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/fhss/config",
+            json={"seed": 1234, "m": 20, "thop": 250},
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert serial.written == ['{"t":"fhss","seed":1234,"m":20,"thop":250}']
+
+
+def test_get_fhss_config_returns_current_module_values():
+    serial = FakeSerialLink(
+        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/fhss/config")
+
+        assert response.status_code == 200
+        assert response.json() == {"seed": 1234, "m": 20, "thop": 250}
+        assert serial.written == ['{"t":"fhss"}']
+
+
+def test_post_fhss_config_rejects_out_of_range_values_without_touching_serial():
+    # el backend filtra antes del puerto: el modulo ni se entera
+    serial = FakeSerialLink()
+    with TestClient(create_app(serial)) as client:
+        for bad_value in [
+            {"seed": 0, "m": 20, "thop": 250},
+            {"seed": 65536, "m": 20, "thop": 250},
+            {"seed": 1234, "m": 1, "thop": 250},
+            {"seed": 1234, "m": 126, "thop": 250},
+            {"seed": 1234, "m": 20, "thop": 19},
+            {"seed": 1234, "m": 20, "thop": 10001},
+        ]:
+            response = client.post("/api/fhss/config", json=bad_value)
+
+            assert response.status_code == 422, f"{bad_value} was accepted"
+
+    assert serial.written == []
+
+
+def test_post_fhss_config_reports_module_error_and_detail():
+    serial = FakeSerialLink(
+        responses=['{"t":"error","detail":"seed out of range"}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/fhss/config",
+            json={"seed": 1234, "m": 20, "thop": 250},
+        )
+
+        assert response.status_code == 502
+        assert (
+            response.json()["detail"]
+            == "Module rejected the FHSS configuration: seed out of range"
+        )
+
+
+def test_post_fhss_config_accepts_mode_and_writes_it():
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/fhss/config",
+            json={"seed": 1234, "m": 20, "thop": 250, "mode": "on"},
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert serial.written == [
+            '{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on"}'
+        ]
+
+
+def test_post_fhss_config_accepts_mode_alone_for_switching_fhss_on_and_off():
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post("/api/fhss/config", json={"mode": "off"})
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert serial.written == ['{"t":"fhss","mode":"off"}']
+
+
+def test_get_fhss_config_returns_mode_from_the_module():
+    serial = FakeSerialLink(
+        responses=['{"t":"fhss","seed":1234,"m":20,"thop":250,"mode":"on"}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/fhss/config")
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "seed": 1234,
+            "m": 20,
+            "thop": 250,
+            "mode": "on",
+        }
+
+
 def test_radio_config_and_send_do_not_interleave_on_the_serial_port():
     serial = TransactionFakeSerial()
     with TestClient(create_app(serial)) as client:
