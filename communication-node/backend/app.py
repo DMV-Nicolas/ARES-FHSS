@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 
+from metrics.router import create_metrics_router
 from radio.router import create_radio_router
 from send.router import create_send_router
 from serial_reader import SerialReader
@@ -38,8 +39,12 @@ def create_app(serial_link):
         incoming["received_at"] = datetime.now().isoformat(timespec="seconds")
         run_coroutine_threadsafe(broadcast(incoming), loop_holder["loop"])
 
+    def on_stats(message):
+        # contadores del modulo: salen tal cual por el websocket
+        run_coroutine_threadsafe(broadcast(message), loop_holder["loop"])
+
     loop_holder = {"loop": None}
-    reader = SerialReader(serial_link, on_rx=on_rx)
+    reader = SerialReader(serial_link, on_rx=on_rx, on_stats=on_stats)
     # lock compartido por todos los endpoints que hablan por serial
     serial_transaction = asyncio.Lock()
 
@@ -51,6 +56,7 @@ def create_app(serial_link):
 
     app.include_router(create_send_router(serial_link, reader, broadcast, serial_transaction))
     app.include_router(create_radio_router(serial_link, reader, serial_transaction))
+    app.include_router(create_metrics_router(serial_link, reader, serial_transaction))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):

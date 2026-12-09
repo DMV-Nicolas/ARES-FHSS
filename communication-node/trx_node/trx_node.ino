@@ -22,8 +22,10 @@
  *        {"t":"fhss","seed":1234,"m":20,"thop":250}   <- apply new values
  *   Out: {"t":"ok"}  |  {"t":"error","detail":"..."}
  *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
+ *        {"t":"stats","tx":12,"rx":10,"lost":2}  <- unsolicited, after tx/rx
  *        {"t":"config","ch":76,"pa":"max","dr":"250k"}  <- current values
- *        {"t":"fhss","seed":1,"m":20,"thop":250}  <- current FHSS values
+ *        {"t":"fhss","seed":1,"m":20,"thop":250,"mode":"off"}  <- current FHSS
+ *        {"t":"stats","tx":12,"rx":10,"lost":2}  <- reply to {"t":"stats"}
  *
  * FHSS (stories #4/#5): both nodes share seed, M and T_hop. A 16-bit
  * Galois LFSR (taps 16,14,13,11, mask 0xB400, period 65535) seeded with
@@ -61,6 +63,17 @@
  * beacons and messages also let the receiver re-adopt the sender's hop
  * index, so a node that lost its position self-heals.
  *
+ * Link stats (story #7): counters since boot, reported over serial as
+ * {"t":"stats","tx":..,"rx":..,"lost":..} after each tx/rx and on the
+ * {"t":"stats"} command. There is no Auto-ACK, so loss is measured by
+ * COUNTER ECHO: after each 'M' received (aligned or fixed channel) the
+ * node answers with a 'C' frame carrying its own rx counter (4 bytes
+ * LE); the sender recomputes its losses in absolute terms:
+ * lost = sent - (peer_rx + offset), where the offset keeps a virtual
+ * count across peer reboots. Recomputed whole on every echo, frames in
+ * flight reconcile themselves. 'S'/'C' frames are control: they do not
+ * count as packets sent or received.
+ *
 
  * Radio config is not persisted: on reset the module returns to the
  * setup() values (story #3 out of scope). Both operators must set the
@@ -90,6 +103,14 @@ const uint8_t SYNC_ID = 0x42;  // shared id, must match on both nodes
 
 RF24 radio(PIN_CE, PIN_CSN);
 uint8_t sequence_number = 0;
+
+// Link counters (story #7), since boot, not persisted. "lost" is what
+// counter echoes reported as sent-but-not-received by the peer.
+uint32_t stat_tx = 0;
+uint32_t stat_rx = 0;
+uint32_t stat_lost = 0;
+uint32_t peer_rx_at_last_echo = 0;
+uint32_t peer_rx_offset = 0;  // conteo virtual acumulado tras reinicios
 
 // Current radio config: what GET config reports. The radio itself is
 // reconfigured in place; these are only for the report.
@@ -137,6 +158,10 @@ bool is_config_command(const String& line) {
 
 bool is_fhss_command(const String& line) {
     return line.indexOf("\"t\":\"fhss\"") >= 0;
+}
+
+bool is_stats_command(const String& line) {
+    return line.indexOf("\"t\":\"stats\"") >= 0;
 }
 
 // Minimal extraction of the "text":"..." value. The walking skeleton
@@ -212,11 +237,65 @@ void deliver_message(const uint8_t* frame) {
     char text[TEXT_SIZE + 1] = {0};
     memcpy(text, &frame[5], length);
 
+    stat_rx++;
     Serial.print("{\"t\":\"rx\",\"seq\":");
     Serial.print(frame[1]);
     Serial.print(",\"text\":\"");
     Serial.print(text);
     Serial.println("\"}");
+
+    // eco del receptor con los contadores actualizados (story #7);
+    // desalineado no hay a quien responderle
+    if (!fhss_on || locked) {
+        send_counters();
+    }
+    print_stats();
+}
+
+void print_stats() {
+    Serial.print("{\"t\":\"stats\",\"tx\":");
+    Serial.print(stat_tx);
+    Serial.print(",\"rx\":");
+    Serial.print(stat_rx);
+    Serial.print(",\"lost\":");
+    Serial.print(stat_lost);
+    Serial.println("}");
+}
+
+// Eco del receptor (story #7): tras cada 'M' recibida el nodo responde
+// con sus contadores; el emisor estima perdidos comparando cuantos
+// envio desde el eco anterior contra cuantos el par reporta recibir.
+void send_counters() {
+    uint8_t frame[FRAME_SIZE] = {0};
+    frame[0] = PROTOCOL_VERSION;
+    frame[2] = SYNC_ID;
+    frame[3] = 'C';
+    frame[4] = 4;  // rx propio, little endian
+    frame[5] = stat_rx & 0xFF;
+    frame[6] = (stat_rx >> 8) & 0xFF;
+    frame[7] = (stat_rx >> 16) & 0xFF;
+    frame[8] = (stat_rx >> 24) & 0xFF;
+    radio.stopListening();
+    radio.write(frame, FRAME_SIZE);
+    radio.startListening();
+}
+
+// Recibe una trama 'C' del par y recalcula los perdidos propios por
+// conteo absoluto (ver encabezado).
+void update_loss_from_echo(const uint8_t* frame) {
+    uint32_t peer_rx = (uint32_t)frame[5] | ((uint32_t)frame[6] << 8) |
+                       ((uint32_t)frame[7] << 16) | ((uint32_t)frame[8] << 24);
+    if (peer_rx < peer_rx_at_last_echo) {
+        // el par se reinicio: su conteo arranca de cero, el virtual
+        // sigue de donde quedo para no culparnos de lo anterior
+        peer_rx_offset += peer_rx_at_last_echo;
+    }
+    peer_rx_at_last_echo = peer_rx;
+    uint32_t peer_rx_effective = peer_rx + peer_rx_offset;
+    // entregadas = lo que el par reporta recibir; perdidas = enviadas
+    // menos entregadas. Se recalcula entero en cada eco: las tramas en
+    // vuelo se reconcilian solas con el proximo eco.
+    stat_lost = (peer_rx_effective < stat_tx) ? (stat_tx - peer_rx_effective) : 0;
 }
 
 void receive() {
@@ -229,13 +308,23 @@ void receive() {
 
     // trama invalida (version o SYNC_ID equivocado): no se muestra;
     // aqui no hay CRC/FEC todavia (backlog #8), solo se descarta
-    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID || frame[3] != 'M') {
+    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) {
+        return;
+    }
+    if (frame[3] == 'C') {
+        update_loss_from_echo(frame);
+        return;
+    }
+    if (frame[3] != 'M') {
         return;
     }
     deliver_message(frame);
 }
 
-void transmit(const String& text) {
+// Transmits one 'M' frame; the caller owns the serial reply. Returns
+// what radio.write said (with Auto-ACK off it does not confirm
+// delivery). Counters count the attempt either way.
+bool transmit(const String& text) {
     uint8_t frame[FRAME_SIZE] = {0};
     frame[0] = PROTOCOL_VERSION;
     frame[1] = sequence_number++;
@@ -248,11 +337,8 @@ void transmit(const String& text) {
     bool sent = radio.write(frame, FRAME_SIZE);
     radio.startListening();  // criterio #2: volver a escuchar tras transmitir
 
-    if (sent) {
-        reply("{\"t\":\"ok\"}");
-    } else {
-        reply("{\"t\":\"error\",\"detail\":\"radio.write failed\"}");
-    }
+    stat_tx++;
+    return sent;
 }
 
 int pa_to_level(const String& name) {
@@ -430,6 +516,7 @@ void locked_tick() {
     if (has_outgoing_text) {
         has_outgoing_text = false;
         transmit(outgoing_text);  // tambien al inicio del salto
+        print_stats();
     }
 }
 
@@ -484,6 +571,13 @@ void receive_fhss() {
             correct_drift(millis());
         }
         // kind == 1 (escaneo): indice sin significado, se ignora
+        return;
+    }
+    if (frame[3] == 'C') {
+        // eco de contadores del par: solo sirve estando alineado
+        if (locked) {
+            update_loss_from_echo(frame);
+        }
         return;
     }
     if (frame[3] == 'M') {
@@ -655,7 +749,12 @@ void loop() {
             reply("{\"t\":\"ok\"}");
             return;
         }
-        transmit(text);  // canal fijo: inmediato (story #1)
+        if (transmit(text)) {  // canal fijo: inmediato (story #1)
+            reply("{\"t\":\"ok\"}");
+        } else {
+            reply("{\"t\":\"error\",\"detail\":\"radio.write failed\"}");
+        }
+        print_stats();  // despues del ok: no compite con la respuesta
         return;
     }
 
@@ -666,6 +765,11 @@ void loop() {
 
     if (is_fhss_command(line)) {
         handle_fhss(line);
+        return;
+    }
+
+    if (is_stats_command(line)) {
+        print_stats();  // esta linea ES la respuesta del comando
         return;
     }
 

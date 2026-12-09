@@ -1,10 +1,14 @@
-"""Background reader of the serial port (story #2).
+"""Background reader of the serial port (story #2, stats in story #7).
 
 Runs in its own thread and continuously polls the serial link. Lines that
 are unsolicited incoming messages ("rx") are handed to the on_rx callback;
-they will be broadcast over the WebSocket by the app. Expected replies
-("ok"/"error", plus non-JSON noise while a transaction is pending) are put
-in a reply queue that the send endpoint consumes via wait_reply.
+they will be broadcast over the WebSocket by the app. Unsolicited stats
+lines go to on_stats (also broadcast). Expected replies ("ok"/"error"/the
+stats reply of a transaction, plus non-JSON noise while a transaction is
+pending) are put in a reply queue that send/config/stats endpoints consume
+via wait_reply. The queue only takes the FIRST stats line of a
+transaction: a stats line arriving after the reply (e.g. the counters
+emitted right after a tx "ok") is an event, never an orphan reply.
 """
 
 import json
@@ -16,9 +20,10 @@ class SerialReader:
     POLL_INTERVAL_S = 0.05
     STOP_JOIN_TIMEOUT_S = 3  # a blocked read_line can take up to 2s
 
-    def __init__(self, serial_link, on_rx):
+    def __init__(self, serial_link, on_rx, on_stats=None):
         self._link = serial_link
         self._on_rx = on_rx
+        self._on_stats = on_stats
         self._thread = None
         self._stopping = threading.Event()
         self._replies = queue.Queue()
@@ -84,6 +89,15 @@ class SerialReader:
             return
         if message.get("t") == "rx":
             self._on_rx(message)
+        elif message.get("t") == "stats":
+            if self._expecting_reply and self._replies.empty():
+                # respuesta al comando stats de una transaccion (solo la
+                # primera linea: la stats que sigue al "ok" de un tx es
+                # un evento, no una respuesta huerfana)
+                self._replies.put(line)
+            elif self._on_stats:
+                # contadores espontaneos del modulo: van al websocket
+                self._on_stats(message)
         elif self._expecting_reply:
             self._replies.put(line)
 

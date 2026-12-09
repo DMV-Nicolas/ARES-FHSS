@@ -156,6 +156,39 @@ def test_get_fhss_config_returns_mode_from_the_module():
         }
 
 
+def test_get_radio_config_rejects_a_stats_line_consumed_as_reply():
+    # carrera aceptada: una stats espontanea puede interponerse en la
+    # transaccion; el GET debe rechazarla, nunca devolverla como config
+    serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/radio/config")
+
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Module sent an invalid response"
+
+
+def test_get_fhss_config_rejects_a_stats_line_consumed_as_reply():
+    serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.get("/api/fhss/config")
+
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Module sent an invalid response"
+
+
+def test_post_radio_config_rejects_a_stats_line_consumed_as_reply():
+    # mismo criterio para el POST: la stats no es un "ok" del modulo
+    serial = FakeSerialLink(responses=['{"t":"stats","tx":3,"rx":5,"lost":1}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post(
+            "/api/radio/config",
+            json={"ch": 90, "pa": "low", "dr": "1m"},
+        )
+
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Module rejected the configuration"
+
+
 def test_radio_config_and_send_do_not_interleave_on_the_serial_port():
     serial = TransactionFakeSerial()
     with TestClient(create_app(serial)) as client:

@@ -30,6 +30,86 @@ def test_reader_notifies_unsolicited_rx_lines():
     assert received == [{"t": "rx", "text": "hola", "seq": 7}]
 
 
+def test_stats_lines_reach_the_on_stats_callback():
+    received = []
+    done = threading.Event()
+
+    def on_stats(message):
+        received.append(message)
+        done.set()
+
+    class FakeLink:
+        def read_line(self):
+            if not done.is_set():
+                return '{"t":"stats","tx":3,"rx":5,"lost":1}'
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_stats=on_stats)
+    reader.start()
+    try:
+        assert done.wait(2), "the reader never notified the stats line"
+    finally:
+        reader.stop()
+
+    assert received == [{"t": "stats", "tx": 3, "rx": 5, "lost": 1}]
+
+
+def test_stats_reply_is_delivered_to_a_pending_transaction():
+    # el GET de stats arma la transaccion: la stats que responde el
+    # modulo es la respuesta del endpoint, no un evento del websocket
+    pending = ['{"t":"stats","tx":3,"rx":5,"lost":1}']
+    notified = []
+
+    def on_stats(message):
+        notified.append(message)
+
+    class FakeLink:
+        def read_line(self):
+            if pending:
+                return pending.pop(0)
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_stats=on_stats)
+    reader.expect_reply()  # el endpoint arma la expectativa antes
+    reader.start()
+    reply = reader.wait_reply(timeout=2)
+    reader.stop()
+
+    assert reply == '{"t":"stats","tx":3,"rx":5,"lost":1}'
+    assert notified == []
+
+
+def test_stats_after_the_reply_goes_to_the_event_not_the_queue():
+    # el tx imprime "ok" y despues "stats": si la stats quedara encolada
+    # como respuesta, la proxima transaccion la drenaria en silencio y el
+    # websocket nunca veria el refresco
+    pending = ['{"t":"ok"}', '{"t":"stats","tx":1,"rx":2,"lost":0}']
+    notified = []
+    seen = threading.Event()
+
+    def on_stats(message):
+        notified.append(message)
+        seen.set()
+
+    class FakeLink:
+        def read_line(self):
+            if pending:
+                return pending.pop(0)
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_stats=on_stats)
+    reader.expect_reply()
+    reader.start()
+    try:
+        reply = reader.wait_reply(timeout=2)
+        assert seen.wait(2), "the stats line never reached the event"
+    finally:
+        reader.stop()
+
+    assert reply == '{"t":"ok"}'
+    assert notified == [{"t": "stats", "tx": 1, "rx": 2, "lost": 0}]
+
+
 def test_reader_skips_unexpected_lines_and_delivers_the_next_reply():
     # criterio #2: mientras el endpoint espera su "ok" pueden llegar
     # lineas entrantes ("rx"); el endpoint igual recibe su respuesta

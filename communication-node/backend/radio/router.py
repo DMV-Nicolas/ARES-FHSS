@@ -125,21 +125,28 @@ def create_radio_router(serial_link, reader, serial_transaction):
             reader.cancel_expect()  # el write fallo: no dejar la cola armada
             raise HTTPException(status_code=503, detail=f"Serial error: {error}")
 
-    def reply_or_raise(response_line):
+    def reply_or_raise(response_line, expected_type=None):
         if response_line is None:
             raise HTTPException(
                 status_code=504, detail="Module did not respond in time"
             )
         try:
-            return json.loads(response_line)
+            reply = json.loads(response_line)
         except ValueError:
             raise HTTPException(
                 status_code=502, detail="Module sent an invalid response"
             )
+        if expected_type is not None and reply.get("t") != expected_type:
+            # una linea espontanea del modulo (ej. stats) puede
+            # interponerse en la transaccion: no es la respuesta buscada
+            raise HTTPException(
+                status_code=502, detail="Module sent an invalid response"
+            )
+        return reply
 
     @router.get("/api/radio/config")
     async def get_radio_config():
-        reply = reply_or_raise(await transact('{"t":"config"}'))
+        reply = reply_or_raise(await transact('{"t":"config"}'), "config")
         return {key: value for key, value in reply.items() if key != "t"}
 
     @router.post("/api/radio/config")
@@ -159,7 +166,7 @@ def create_radio_router(serial_link, reader, serial_transaction):
 
     @router.get("/api/fhss/config")
     async def get_fhss_config():
-        reply = reply_or_raise(await transact('{"t":"fhss"}'))
+        reply = reply_or_raise(await transact('{"t":"fhss"}'), "fhss")
         return {key: value for key, value in reply.items() if key != "t"}
 
     @router.post("/api/fhss/config")

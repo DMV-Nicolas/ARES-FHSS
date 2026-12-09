@@ -65,6 +65,14 @@
   </p>
   <button id="fhss-apply">Aplicar</button>
 
+  <h2>Enlace</h2>
+  <p>
+    Enviados: <span id="stats-tx">0</span> ·
+    Recibidos: <span id="stats-rx">0</span> ·
+    Perdidos: <span id="stats-lost">0</span> ·
+    PDR: <span id="stats-pdr">—</span>
+  </p>
+
   <script>
     const statusEl = document.getElementById("status");
     const textEl = document.getElementById("text");
@@ -182,12 +190,47 @@
       }
     }
 
+    // contadores de enlace: estado inicial del modulo y refresco en vivo
+    const statsTxEl = document.getElementById("stats-tx");
+    const statsRxEl = document.getElementById("stats-rx");
+    const statsLostEl = document.getElementById("stats-lost");
+    const statsPdrEl = document.getElementById("stats-pdr");
+
+    function showStats(stats) {
+      statsTxEl.textContent = stats.tx;
+      statsRxEl.textContent = stats.rx;
+      statsLostEl.textContent = stats.lost;
+      // perdidos = tramas propias que el par reporto no recibir (eco de
+      // contadores): entregados = enviados - perdidos
+      statsPdrEl.textContent =
+        stats.tx > 0
+          ? Math.round(((stats.tx - stats.lost) / stats.tx) * 100) + "%"
+          : "—";
+    }
+
+    async function loadStats() {
+      try {
+        const response = await fetch("/api/stats");
+        if (!response.ok) {
+          show("error: no se pudo leer los contadores del módulo");
+          return;
+        }
+        showStats(await response.json());
+      } catch {
+        show("error: no se pudo contactar al backend");
+      }
+    }
+    loadStats();
+
     // estado en vivo difundido por el backend
     const inboxEl = document.getElementById("inbox");
     new WebSocket(`ws://${location.host}/ws`).onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.t === "send_status") {
         show(`confirmación del módulo: ${message.status}`);
+      }
+      if (message.t === "stats") {
+        showStats(message);
       }
       if (message.t === "rx") {
         const item = document.createElement("li");
