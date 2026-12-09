@@ -257,11 +257,19 @@ static void bloqueo_escucha() {
     }
     return;
   }
-  if (idxBloq != 255) return;
-  idxBloq = 76;
-  radio.startConstCarrier(RF24_PA_MAX, 76);
-  estabaPortadora = true;
-  Serial.println("[BLOQUEO] canal 76 fijo");
+  // Sigue el salto de la defensa con portadora en su canal actual. El
+  // latido cada 2 s (una linea) muestra en la vista de logs que sigue vivo.
+  uint8_t idx = ((millis() - ancla) / 250) % (hop_count + 1);
+  if (idx != idxBloq) {
+    idxBloq = idx;
+    radio.startConstCarrier(RF24_PA_MAX, seqBloq[idx]);
+    estabaPortadora = true;
+  }
+  static unsigned long ultimoAviso = 0;
+  if (millis() - ultimoAviso >= 2000) {
+    ultimoAviso = millis();
+    Serial.printf("[BLOQUEO] portadora en canal %u\n", seqBloq[idx]);
+  }
 }
 
 static void fijar_modo(Modo m) {
