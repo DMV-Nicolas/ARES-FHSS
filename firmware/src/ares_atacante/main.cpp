@@ -189,15 +189,15 @@ static void canales_especificos() {
   display_digito2(canal % 10);
 }
 
+// Modo 4: bloquea el canal 76 con portadora y, cada 2 s, abre una ventana
+// de 400 ms para escuchar en el 76 y registrar (robar) lo que transmita la
+// defensa. Asi los logs muestran actividad aunque el bloqueo sea continuo.
 static void bloqueo_escucha() {
-  static uint8_t seqBloq[21];
-  static bool sigue = false;
-  static unsigned long ancla = 0, ultimoScan = 0, inicioBloq = 0;
-  static uint8_t scanIdx = 0, idxBloq = 255;
-  display_bits(0b00111100);  // b = bloqueo+escucha
+  static bool escuchando = false;
+  static unsigned long ultimoRefuerzo = 0, ultimoResumen = 0;
+  static uint16_t robados = 0;
   if (!bloqIniciado) {
     bloqIniciado = true;
-    sigue = false;
     radio.stopConstCarrier();
     radio.powerUp();
     radio.setCRCLength(RF24_CRC_16);
@@ -206,68 +206,53 @@ static void bloqueo_escucha() {
     radio.setPALevel(RF24_PA_MAX);
     radio.openWritingPipe(PIPE);
     radio.openReadingPipe(1, PIPE);
-    for (uint8_t i = 0; i < hop_count; i++) seqBloq[i] = hop_table[i];
-    seqBloq[hop_count] = 76;
-    estabaPortadora = true;  // al salir a conejo hay que rearmar (escucha->TX)
-    scanIdx = 0;
-    radio.stopListening();
-    radio.setChannel(seqBloq[0]);
-    radio.startListening();
-    ultimoScan = millis();
-    inicioBloq = millis();
-    Serial.println("[ESCUCHA] escaneando salto de la defensa (NODO1, 250 kbps)");
+    estabaPortadora = true;  // al salir a conejo hay que rearmar (CW->TX)
+    Serial.println("[BLOQUEO] modo 4: portadora en 76 con ventanas de escucha");
   }
-  if (!sigue) {
-    if (millis() - inicioBloq >= 6000) {
-      sigue = true;
-      idxBloq = 255;
-      radio.stopListening();
-      Serial.println("[BLOQUEO] sin tramas oidas: fijo al 76 por defecto");
-      return;
-    }
-    if (millis() - ultimoScan >= 260) {
-      ultimoScan = millis();
-      scanIdx = (scanIdx + 1) % (hop_count + 1);
-      radio.stopListening();
-      radio.setChannel(seqBloq[scanIdx]);
+  // 0-400 ms de cada 2000: escuchar en el 76; el resto: portadora en el 76.
+  bool ventana = (millis() % 2000) < 400;
+  if (ventana) {
+    if (!escuchando) {
+      escuchando = true;
+      radio.stopConstCarrier();
+      radio.powerUp();
+      radio.setDataRate(RF24_250KBPS);
+      radio.setChannel(76);
       radio.startListening();
     }
     if (radio.available()) {
       uint8_t frame[FRAME_SIZE];
       radio.read(frame, FRAME_SIZE);
-      if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) return;
-      Serial.printf("[ROBO] canal %u tipo %c seq %u\n", seqBloq[scanIdx], frame[3], frame[1]);
-      if (frame[3] == 'M' && frame[4] == FEC_OUT) {
-        uint8_t dec[FEC_IN];
-        uint32_t fixed = 0;
-        if (fec_decode(&frame[5], FEC_OUT, dec, &fixed) >= 0 && dec[0] <= 11) {
-          char txt[12] = {0};
-          memcpy(txt, &dec[1], dec[0]);
-          Serial.printf("[ROBO] texto: %s\n", txt);
+      if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
+        robados++;
+        Serial.printf("[ROBO] canal 76 tipo %c seq %u\n", frame[3], frame[1]);
+        if (frame[3] == 'M' && frame[4] == FEC_OUT) {
+          uint8_t dec[FEC_IN];
+          uint32_t fixed = 0;
+          if (fec_decode(&frame[5], FEC_OUT, dec, &fixed) >= 0 && dec[0] <= 11) {
+            char txt[12] = {0};
+            memcpy(txt, &dec[1], dec[0]);
+            Serial.printf("[ROBO] texto: %s\n", txt);
+          }
         }
-      } else if (frame[3] == 'C' && frame[4] == 4) {
-        uint32_t rx = frame[5] | (frame[6] << 8) | (frame[7] << 16) | ((uint32_t)frame[8] << 24);
-        Serial.printf("[ROBO] ecoC rx=%lu\n", (unsigned long)rx);
       }
-      ancla = millis() - (unsigned long)scanIdx * 250UL;
-      sigue = true;
-      idxBloq = 255;
-      radio.stopListening();
-      Serial.println("[BLOQUEO] sincronizado: siguiendo su salto con portadora");
     }
-    return;
+  } else {
+    if (escuchando) {
+      escuchando = false;
+      radio.stopListening();
+      radio.flush_rx();
+    }
+    if (millis() - ultimoRefuerzo >= 250) {
+      ultimoRefuerzo = millis();
+      radio.startConstCarrier(RF24_PA_MAX, 76);
+    }
   }
-  // Portadora fija solo en el canal 76. Se reafirma cada 250 ms (si un
-  // brownout desconfigura el nRF, vuelve solo) y el punto del display
-  // parpadea cada 500 ms como indicador: sin llenar la vista de logs.
-  static unsigned long ultimoRefuerzo = 0;
-  if (millis() - ultimoRefuerzo >= 250) {
-    ultimoRefuerzo = millis();
-    radio.startConstCarrier(RF24_PA_MAX, 76);
-    estabaPortadora = true;
+  if (millis() - ultimoResumen >= 10000) {  // resumen cada 10 s, no por evento
+    ultimoResumen = millis();
+    Serial.printf("[BLOQUEO] 76 · robados=%u\n", robados);
   }
-  idxBloq = 76;
-  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con el punto parpadeando
+  display_bits(0b00111100 | ((millis() / 500) & 1));  // b con punto parpadeando
 }
 
 static void fijar_modo(Modo m) {
