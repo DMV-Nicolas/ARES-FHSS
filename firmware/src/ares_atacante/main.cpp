@@ -211,15 +211,11 @@ static void bloqueo_escucha() {
     estabaPortadora = true;  // al salir a conejo hay que rearmar (CW->TX)
     Serial.println("[BLOQUEO] modo 4: escaneo rapido y fijado al oir tramas");
   }
-  uint8_t total = hop_count + 1;  // tabla de la defensa + 76
-  auto canalDe = [](uint8_t i) -> uint8_t { return i == hop_count ? 76 : hop_table[i]; };
-
   if (!fijado) {
-    // Escaneo: 60 ms por canal, ciclando la tabla entera.
-    if (millis() - ultimoPaso >= 60) {
+    // Escaneo: 25 ms por canal, 1 a 99 (una trama de 27 B dura ~1 ms).
+    if (millis() - ultimoPaso >= 25) {
       ultimoPaso = millis();
-      idx = (idx + 1) % total;
-      canal = canalDe(idx);
+      canal = (canal < 1 || canal >= 99) ? 1 : canal + 1;
       radio.stopListening();
       radio.setChannel(canal);
       radio.startListening();  // hace powerUp si venia de la portadora
@@ -259,9 +255,9 @@ static void bloqueo_escucha() {
     if (frame[0] == PROTOCOL_VERSION && frame[2] == SYNC_ID) {
       robados++;
       ultimaTrama = millis();
-      if (!fijado) {
+      if (!fijado && frame[3] == 'M') {  // solo se fija al oir mensajes
         fijado = true;
-        Serial.printf("[FIJADO] canal %u: aqui se comunican\n", canal);
+        Serial.printf("[FIJADO] canal %u: aqui se mandan mensajes\n", canal);
       }
       Serial.printf("[ROBO] canal %u tipo %c seq %u\n", canal, frame[3], frame[1]);
       if (frame[3] == 'M' && frame[4] == FEC_OUT) {
