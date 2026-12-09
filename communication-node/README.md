@@ -48,11 +48,11 @@ cd communication-node/backend
 
 ## Firmware
 
-`tx_node/tx_node.ino` (compilado con arduino-cli; ver header del sketch).
+`trx_node/trx_node.ino` (compilado con arduino-cli; ver header del sketch).
 
 **Nota empírica (bench):** con módulos nRF24L01+ clonados, `EN_AA` debe
 coincidir en ambos extremos: un TX con `setAutoAck(false)` no es recibido por
 un receptor con Auto-ACK activado (el sketch de pruebas lo tiene activado por
-default). Verificado: con Auto-ACK activado en TX, todo llega. `tx_node` queda
+default). Verificado: con Auto-ACK activado en TX, todo llega. `trx_node` queda
 con Auto-ACK desactivado porque el receptor propio de la historia #2 tendrá
 `EN_AA = 0` en ambos lados.

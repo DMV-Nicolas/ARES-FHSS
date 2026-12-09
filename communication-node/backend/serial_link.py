@@ -1,12 +1,13 @@
 """Serial link with the ESP32 module: one JSON line per message.
 
-Contract (kept simple for story #1): every write_line of a command is
-followed by exactly one reply line read with read_line. Story #2 adds
-unsolicited lines from the module; the reply-reading code will have to
-skip lines that are not the expected reply.
+Contract: every write_line of a command is followed by exactly one reply
+line. Story #2 moved the reading to SerialReader, which sorts the
+expected replies from the unsolicited "rx" lines; send code only writes
+and waits on the reader's reply queue.
 """
 
 import serial
+import threading
 
 
 class SerialLink:
@@ -16,6 +17,7 @@ class SerialLink:
         self.device = device
         self.baud_rate = baud_rate
         self._port = None
+        self._open_lock = threading.Lock()  # reader y write corren en hilos
 
     def write_line(self, line):
         self._ensure_open()
@@ -38,7 +40,11 @@ class SerialLink:
         return data.decode(errors="replace").strip() or None
 
     def _ensure_open(self):
+        # doble chequeo: el hilo del reader y el del write pueden llegar
+        # aqui a la vez tras un puerto muerto
         if self._port is None or not self._port.is_open:
-            self._port = serial.Serial(
-                self.device, self.baud_rate, timeout=self.READ_TIMEOUT_S
-            )
+            with self._open_lock:
+                if self._port is None or not self._port.is_open:
+                    self._port = serial.Serial(
+                        self.device, self.baud_rate, timeout=self.READ_TIMEOUT_S
+                    )

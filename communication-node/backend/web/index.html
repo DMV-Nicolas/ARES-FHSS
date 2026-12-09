@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>tx_node</title>
+  <title>trx_node</title>
   <style>
     body { font-family: monospace; max-width: 32rem; margin: 3rem auto; }
     input { width: 100%; padding: 0.5rem; font: inherit; }
@@ -16,6 +16,9 @@
   <input id="text" maxlength="11" placeholder="hasta 11 caracteres" autofocus>
   <button id="send">Enviar</button>
   <p id="status">listo</p>
+
+  <h2>Mensajes entrantes</h2>
+  <ul id="inbox"></ul>
 
   <script>
     const statusEl = document.getElementById("status");
@@ -48,10 +51,16 @@
     }
 
     // estado en vivo difundido por el backend
+    const inboxEl = document.getElementById("inbox");
     new WebSocket(`ws://${location.host}/ws`).onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.t === "send_status") {
         show(`confirmación del módulo: ${message.status}`);
+      }
+      if (message.t === "rx") {
+        const item = document.createElement("li");
+        item.textContent = `${message.received_at} · seq ${message.seq} · ${message.text}`;
+        inboxEl.appendChild(item);
       }
     };
   </script>

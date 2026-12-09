@@ -8,6 +8,10 @@ from pydantic import BaseModel, field_validator
 # Trama de 16 bytes: 5 de encabezado dejan 11 para el texto (en bytes).
 MAX_TEXT_BYTES = 11
 
+# Tiempo maximo de espera por la respuesta del modulo. El lector de fondo
+# es quien lee el puerto; aqui solo se espera en su cola de respuestas.
+REPLY_TIMEOUT_S = 2
+
 
 class SendRequest(BaseModel):
     text: str
@@ -15,6 +19,11 @@ class SendRequest(BaseModel):
     @field_validator("text")
     @classmethod
     def fits_in_frame(cls, value):
+        if '"' in value or "\\" in value:
+            raise ValueError(
+                "text must not contain quotes or backslashes "
+                "(the module's text parser would corrupt it)"
+            )
         if len(value.encode("utf-8")) > MAX_TEXT_BYTES:
             raise ValueError(
                 f"text must fit in {MAX_TEXT_BYTES} bytes (UTF-8)"
@@ -22,7 +31,7 @@ class SendRequest(BaseModel):
         return value
 
 
-def create_send_router(serial_link, broadcast):
+def create_send_router(serial_link, reader, broadcast):
     router = APIRouter()
     serial_transaction = asyncio.Lock()
 
@@ -31,6 +40,7 @@ def create_send_router(serial_link, broadcast):
         loop = asyncio.get_running_loop()
         try:
             async with serial_transaction:
+                reader.expect_reply()
                 await loop.run_in_executor(
                     None, serial_link.write_line,
                     json.dumps(
@@ -40,9 +50,10 @@ def create_send_router(serial_link, broadcast):
                     ),
                 )
                 response_line = await loop.run_in_executor(
-                    None, serial_link.read_line
+                    None, reader.wait_reply, REPLY_TIMEOUT_S
                 )
         except serial.SerialException as error:
+            reader.cancel_expect()  # el write fallo: no dejar la cola armada
             raise HTTPException(status_code=503, detail=f"Serial error: {error}")
         if response_line is None:
             raise HTTPException(

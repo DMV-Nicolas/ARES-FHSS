@@ -1,29 +1,51 @@
+from asyncio import get_running_loop, run_coroutine_threadsafe, wait_for as asyncio_wait_for
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 
 from send.router import create_send_router
+from serial_reader import SerialReader
 
 WEB_DIR = Path(__file__).parent / "web"
 
 
 def create_app(serial_link):
-    app = FastAPI()
-
-    @app.get("/")
-    def index():
-        return FileResponse(WEB_DIR / "index.html")
     connections = set()
 
     async def broadcast(message):
         for connection in list(connections):
             try:
-                await connection.send_json(message)
+                # un cliente colgado no debe bloquear el resto ni el request
+                await asyncio_wait_for(connection.send_json(message), 1.0)
             except Exception:
                 connections.discard(connection)
 
-    app.include_router(create_send_router(serial_link, broadcast))
+    @asynccontextmanager
+    async def lifespan(_app):
+        loop_holder["loop"] = get_running_loop()
+        reader.start()
+        yield
+        reader.stop()
+
+    def on_rx(message):
+        # la hora de llegada la agrega el backend, no el modulo
+        incoming = dict(message)
+        incoming["received_at"] = datetime.now().isoformat(timespec="seconds")
+        run_coroutine_threadsafe(broadcast(incoming), loop_holder["loop"])
+
+    loop_holder = {"loop": None}
+    reader = SerialReader(serial_link, on_rx=on_rx)
+
+    app = FastAPI(lifespan=lifespan)
+
+    @app.get("/")
+    def index():
+        return FileResponse(WEB_DIR / "index.html")
+
+    app.include_router(create_send_router(serial_link, reader, broadcast))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):

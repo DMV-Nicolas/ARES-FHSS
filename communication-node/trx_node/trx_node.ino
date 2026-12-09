@@ -1,6 +1,8 @@
 /*
- * tx_node - story #1 walking skeleton: transmit a text message on request
- * over a fixed channel. It does NOT listen (that is story #2).
+ * trx_node - story #2: symmetric node. It listens continuously and shows
+ * incoming radio messages over serial; it also transmits on request
+ * (story #1 contract unchanged) and goes back to listening after each
+ * own transmission, so it never stays deaf (criterion #2).
  *
  * Wiring (docs/hardware_y_conexiones.md, same as the test sketch):
  *   nRF24L01+  VCC -> 3V3 (never 5V!)   with 100 uF + 100 nF decoupling
@@ -8,19 +10,20 @@
  *   SCK -> GPIO 18     MOSI -> GPIO 23     MISO -> GPIO 19
  *   IRQ -> not connected
  *
- * Radio parameters are identical to tests-esp32/esp32-nRF24L01+ in
- * receiver mode (channel 76, 250 kbps, address "NODO1"), with Auto-ACK
- * disabled: this story only confirms delivery over serial, not by radio.
+ * Radio parameters are identical on both nodes (channel 76, 250 kbps,
+ * address "NODO1"), with Auto-ACK disabled (repo convention: EN_AA must
+ * match on both ends).
  *
  * Serial protocol (115200 baud, one JSON line per message, both ways):
  *   In:  {"t":"tx","text":"hola"}
  *   Out: {"t":"ok"}  |  {"t":"error","detail":"..."}
+ *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
  *
  * Frame (16 bytes): version, sequence number (mod 256), sync id, type,
  * text length, then up to 11 bytes of text zero-padded.
  *
- * Compile:  arduino-cli compile --fqbn esp32:esp32:esp32 communication-node/tx_node
- * Upload:   arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 communication-node/tx_node
+ * Compile:  arduino-cli compile --fqbn esp32:esp32:esp32 communication-node/trx_node
+ * Upload:   arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 communication-node/trx_node
  * Monitor:  arduino-cli monitor -p /dev/ttyUSB0 -c baudrate=115200
  */
 
@@ -65,6 +68,34 @@ void reply(const char* json) {
     Serial.println(json);
 }
 
+void receive() {
+    if (!radio.available()) {
+        return;
+    }
+
+    uint8_t frame[FRAME_SIZE];
+    radio.read(frame, FRAME_SIZE);
+
+    // trama invalida (version o SYNC_ID equivocado): no se muestra;
+    // aqui no hay CRC/FEC todavia (backlog #8), solo se descarta
+    if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID || frame[3] != 'M') {
+        return;
+    }
+    uint8_t length = frame[4];
+    if (length > TEXT_SIZE) {
+        return;
+    }
+
+    char text[TEXT_SIZE + 1] = {0};
+    memcpy(text, &frame[5], length);
+
+    Serial.print("{\"t\":\"rx\",\"seq\":");
+    Serial.print(frame[1]);
+    Serial.print(",\"text\":\"");
+    Serial.print(text);
+    Serial.println("\"}");
+}
+
 void transmit(const String& text) {
     uint8_t frame[FRAME_SIZE] = {0};
     frame[0] = PROTOCOL_VERSION;
@@ -74,7 +105,11 @@ void transmit(const String& text) {
     frame[4] = text.length();
     memcpy(&frame[5], text.c_str(), text.length());
 
-    if (radio.write(frame, FRAME_SIZE)) {
+    radio.stopListening();   // la radio solo transmite o escucha, no ambas
+    bool sent = radio.write(frame, FRAME_SIZE);
+    radio.startListening();  // criterio #2: volver a escuchar tras transmitir
+
+    if (sent) {
         reply("{\"t\":\"ok\"}");
     } else {
         reply("{\"t\":\"error\",\"detail\":\"radio.write failed\"}");
@@ -84,7 +119,7 @@ void transmit(const String& text) {
 void setup() {
     Serial.begin(115200);
     delay(800);
-    Serial.println("\n=== tx_node ===");
+    Serial.println("\n=== trx_node ===");
 
     if (!radio.begin() || !radio.isChipConnected()) {
         reply("{\"t\":\"error\",\"detail\":\"nRF24L01+ not connected\"}");
@@ -98,12 +133,18 @@ void setup() {
     radio.setPALevel(RF24_PA_MAX);
     radio.setAutoAck(false);
     radio.openWritingPipe(DIRECCION);
-    radio.stopListening();  // story #1: transmit only
+    radio.openReadingPipe(1, DIRECCION);
+    radio.startListening();  // simetrico: escucha desde el arranque
 
-    Serial.println("ready, waiting for {\"t\":\"tx\",\"text\":\"...\"} lines");
+    Serial.println("ready: listening, and waiting for {\"t\":\"tx\",\"text\":\"...\"} lines");
 }
 
 void loop() {
+    // Ojo: la RX FIFO del nRF24L01+ guarda solo 3 tramas y este sondeo
+    // corre cada ~5ms; trafico mas rapido que eso descarta tramas en
+    // silencio. Antes de la historia #7 (PDR) conviene IRQ por pin.
+    receive();  // sondeo continuo de la radio
+
     if (!Serial.available()) {
         delay(5);
         return;
