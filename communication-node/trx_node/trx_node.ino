@@ -1109,7 +1109,63 @@ void poll_serial() {
     }
 }
 
+// Espectro (waterfall): barrido secuencial de canales con el detector de
+// portadora (RPD). Emite una fila por barrido: cada bit es un canal con
+// energia. Es la unica forma de "ver" el salto con un receptor de un canal.
+bool spec_on = false;
+const uint8_t SPEC_CH0 = 0;
+const uint8_t SPEC_CH1 = 99;
+const uint16_t SPEC_SETTLE_US = 600;  // asentamiento del RPD al cambiar canal
+
+bool is_spec_command(const String& line) {
+    return line.indexOf("\"t\":\"spec\"") >= 0;
+}
+
+void spec_sweep() {
+    const uint8_t bits = SPEC_CH1 - SPEC_CH0 + 1;
+    const uint8_t bytes = (bits + 7) / 8;
+    uint8_t row[13] = {0};
+    for (uint8_t ch = SPEC_CH0; ch <= SPEC_CH1; ch++) {
+        radio.setChannel(ch);
+        delayMicroseconds(SPEC_SETTLE_US);
+        if (radio.testCarrier()) {
+            uint8_t bit = ch - SPEC_CH0;
+            row[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+        }
+    }
+    Serial.print("{\"t\":\"spec\",\"row\":\"");
+    for (uint8_t i = 0; i < bytes; i++) {
+        if (row[i] < 16) {
+            Serial.print('0');
+        }
+        Serial.print(row[i], HEX);
+    }
+    Serial.println("\"}");
+}
+
+void handle_spec_command(const String& line) {
+    bool on = extract_int(line, "on") != 0;
+    spec_on = on;
+    if (on) {
+        radio.stopListening();
+        radio.startListening();  // en RX el RPD mide energia del canal
+    } else {
+        radio.stopListening();
+        radio.setChannel(current_ch);
+        radio.setDataRate((rf24_datarate_e)dr_to_rate(current_dr));
+        radio.setPALevel((rf24_pa_dbm_e)pa_to_level(current_pa));
+        radio.openWritingPipe(DIRECCION);
+        radio.openReadingPipe(1, DIRECCION);
+        radio.startListening();
+    }
+    reply("{\"t\":\"ok\"}");
+}
 void loop() {
+    if (spec_on) {           // el espectro toma la radio: ni salto ni tx
+        spec_sweep();
+        poll_serial();
+        return;
+    }
     // Ojo: la RX FIFO del nRF24L01+ guarda solo 3 tramas y este sondeo
     // corre cada ~2ms; trafico mas rapido que eso descarta tramas en
     // silencio. Antes de la historia #7 (PDR) conviene IRQ por pin.
@@ -1134,6 +1190,14 @@ void loop() {
 
 void handle_line(const String& line) {
     command_id = (unsigned int)max(extract_int(line, "id"), 0);
+    if (spec_on && !is_spec_command(line)) {
+        reply("{\"t\":\"error\",\"detail\":\"spectrum mode active\"}");
+        return;
+    }
+    if (is_spec_command(line)) {
+        handle_spec_command(line);
+        return;
+    }
     if (is_tx_command(line)) {
         String text = extract_text(line);
         if (text.length() == 0) {

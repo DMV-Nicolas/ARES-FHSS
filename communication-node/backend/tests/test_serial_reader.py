@@ -138,6 +138,31 @@ def test_hop_lines_go_to_the_on_hop_callback_even_during_a_transaction():
     assert notified == [{"t": "hop", "ch": 90}]
 
 
+def test_spec_lines_go_to_the_on_spec_callback():
+    pending = ['{"t":"spec","row":"0001ff00000000000000000000"}']
+    notified = []
+    seen = threading.Event()
+
+    def on_spec(message):
+        notified.append(message)
+        seen.set()
+
+    class FakeLink:
+        def read_line(self):
+            if pending:
+                return pending.pop(0)
+            return None
+
+    reader = SerialReader(FakeLink(), on_rx=lambda m: None, on_spec=on_spec)
+    reader.start()
+    try:
+        assert seen.wait(2), "the spec line never reached the callback"
+    finally:
+        reader.stop()
+
+    assert notified == [{"t": "spec", "row": "0001ff00000000000000000000"}]
+
+
 def test_reply_with_matching_id_and_type_is_delivered():
     class FakeLink:
         def read_line(self):

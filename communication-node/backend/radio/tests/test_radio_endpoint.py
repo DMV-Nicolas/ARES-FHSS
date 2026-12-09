@@ -78,6 +78,27 @@ def test_get_fhss_config_returns_current_module_values():
         assert serial.written == ['{"t":"fhss","id":1}']
 
 
+def test_post_spectrum_writes_on_flag_to_the_module():
+    serial = FakeSerialLink(responses=['{"t":"ok"}'])
+    with TestClient(create_app(serial)) as client:
+        response = client.post("/api/spectrum", json={"on": True})
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert serial.written == ['{"t":"spec","on":1,"id":1}']
+
+
+def test_post_spectrum_reports_module_error():
+    serial = FakeSerialLink(
+        responses=['{"t":"error","detail":"spectrum mode active","id":1}']
+    )
+    with TestClient(create_app(serial)) as client:
+        response = client.post("/api/spectrum", json={"on": False})
+
+        assert response.status_code == 502
+        assert "spectrum mode active" in response.json()["detail"]
+
+
 def test_post_fhss_config_rejects_out_of_range_values_without_touching_serial():
     # el backend filtra antes del puerto: el modulo ni se entera
     serial = FakeSerialLink()

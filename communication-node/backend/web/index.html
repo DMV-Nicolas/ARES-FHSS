@@ -9,6 +9,8 @@
     input { width: 100%; padding: 0.5rem; font: inherit; }
     button { margin-top: 0.75rem; padding: 0.5rem 1.25rem; font: inherit; }
     #status { margin-top: 1rem; padding: 0.5rem; background: #f4f4f4; }
+    #spectrum { width: 100%; border: 1px solid #ccc; background: #0b1220; display: block; }
+    #spec-status { margin-left: 0.5rem; }
   </style>
 </head>
 <body>
@@ -86,6 +88,13 @@
     Canal de salto: <span id="hop-channel">—</span>
   </p>
   <button id="prbs-toggle">Iniciar benchmark PRBS</button>
+
+  <h2>Espectro (waterfall)</h2>
+  <p>
+    <button id="spec-toggle">Iniciar espectro</button>
+    <span id="spec-status">apagado</span>
+  </p>
+  <canvas id="spectrum" width="512" height="240"></canvas>
 
   <h2>Teoría</h2>
   <p>Shannon-Hartley: C = B · log₂(1 + SNR)</p>
@@ -304,6 +313,9 @@
       if (message.t === "hop") {
         document.getElementById("hop-channel").textContent = message.ch ?? "—";
       }
+      if (message.t === "spec") {
+        drawSpecRow(message.row);
+      }
       if (message.t === "rx") {
         const item = document.createElement("li");
         item.textContent = `${message.received_at} · seq ${message.seq} · ${message.text}`;
@@ -322,6 +334,66 @@
         setTimeout(connectWs, 2000);
       };
     }
+
+    // waterfall: cada fila son 100 canales en hex (13 bytes); se dibuja la
+    // energia como pixel y se desplaza hacia abajo, con color por antiguedad
+    const specCanvas = document.getElementById("spectrum");
+    const specCtx = specCanvas.getContext("2d");
+    const SPEC_ROWS = 60;
+    const specRows = [];
+    specCtx.fillStyle = "#0b1220";
+    specCtx.fillRect(0, 0, specCanvas.width, specCanvas.height);
+
+    function drawSpecRow(hex) {
+      if (!hex) return;
+      const bits = [];
+      for (let i = 0; i + 1 < hex.length; i += 2) {
+        const byte = parseInt(hex.slice(i, i + 2), 16);
+        for (let b = 7; b >= 0; b--) bits.push((byte >> b) & 1);
+      }
+      specRows.push(bits);
+      while (specRows.length > SPEC_ROWS) specRows.shift();
+      const W = specCanvas.width, H = specCanvas.height;
+      specCtx.fillStyle = "#0b1220";
+      specCtx.fillRect(0, 0, W, H);
+      const cw = W / bits.length, rh = H / SPEC_ROWS;
+      specRows.forEach((row, r) => {
+        const age = (r + 1) / specRows.length;
+        const y = H - (specRows.length - r) * rh;
+        row.forEach((on, c) => {
+          if (!on) return;
+          specCtx.fillStyle = `hsl(${190 + 80 * age}, 90%, ${30 + 35 * age}%)`;
+          specCtx.fillRect(c * cw, y, Math.ceil(cw), Math.ceil(rh));
+        });
+      });
+    }
+
+    document.getElementById("spec-toggle").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      const on = button.dataset.on !== "1";
+      const statusEl = document.getElementById("spec-status");
+      try {
+        const response = await fetch("/api/spectrum", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ on }),
+        });
+        if (!response.ok) {
+          statusEl.textContent = `error HTTP ${response.status}`;
+          return;
+        }
+        button.dataset.on = on ? "1" : "0";
+        button.textContent = on ? "Detener espectro" : "Iniciar espectro";
+        statusEl.textContent = on ? "barriendo canales 0-99" : "apagado";
+        if (!on) {
+          specRows.length = 0;
+          specCtx.fillStyle = "#0b1220";
+          specCtx.fillRect(0, 0, specCanvas.width, specCanvas.height);
+        }
+      } catch {
+        statusEl.textContent = "sin conexión con el backend";
+      }
+    });
     connectWs();
 
     // throughput de recepcion: bytes reales en la ultima ventana (el

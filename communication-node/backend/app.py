@@ -48,8 +48,12 @@ def create_app(serial_link):
         # canal de salto del modulo: sale tal cual por el websocket
         run_coroutine_threadsafe(broadcast(message), loop_holder["loop"])
 
+    def on_spec(message):
+        # fila del espectro: sale tal cual por el websocket
+        run_coroutine_threadsafe(broadcast(message), loop_holder["loop"])
+
     loop_holder = {"loop": None}
-    reader = SerialReader(serial_link, on_rx=on_rx, on_stats=on_stats, on_hop=on_hop)
+    reader = SerialReader(serial_link, on_rx=on_rx, on_stats=on_stats, on_hop=on_hop, on_spec=on_spec)
     # lock compartido por todos los endpoints que hablan por serial
     serial_transaction = asyncio.Lock()
 

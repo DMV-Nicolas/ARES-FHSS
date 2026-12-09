@@ -199,4 +199,23 @@ def create_radio_router(transact):
             raise HTTPException(status_code=502, detail=message)
         return {"status": "ok"}
 
+
+    class SpectrumRequest(BaseModel):
+        on: bool
+
+    @router.post("/api/spectrum")
+    async def set_spectrum(request: SpectrumRequest):
+        reply = reply_or_raise(
+            await transact(
+                {"t": "spec", "on": 1 if request.on else 0},
+                expected_types=("ok", "error"),
+            )
+        )
+        if reply.get("t") != "ok":
+            message = "Module rejected the spectrum mode"
+            module_detail = reply.get("detail")
+            if module_detail:
+                message += f": {module_detail}"
+            raise HTTPException(status_code=502, detail=message)
+        return {"status": "ok"}
     return router

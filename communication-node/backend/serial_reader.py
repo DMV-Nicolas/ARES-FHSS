@@ -21,11 +21,12 @@ class SerialReader:
     POLL_INTERVAL_S = 0.05
     STOP_JOIN_TIMEOUT_S = 3  # a blocked read_line can take up to 2s
 
-    def __init__(self, serial_link, on_rx, on_stats=None, on_hop=None):
+    def __init__(self, serial_link, on_rx, on_stats=None, on_hop=None, on_spec=None):
         self._link = serial_link
         self._on_rx = on_rx
         self._on_stats = on_stats
         self._on_hop = on_hop
+        self._on_spec = on_spec
         self._thread = None
         self._stopping = threading.Event()
         self._replies = queue.Queue()
@@ -110,6 +111,10 @@ class SerialReader:
         if kind == "hop":
             if self._on_hop:
                 self._on_hop(message)
+            return
+        if kind == "spec":
+            if self._on_spec:
+                self._on_spec(message)
             return
         if kind == "stats":
             self._handle_stats(line, message)
