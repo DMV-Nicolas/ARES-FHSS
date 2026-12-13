@@ -2,6 +2,8 @@
 
 Sistema de comunicación táctica anti-jamming mediante FHSS (salto de frecuencia pseudoaleatorio) entre dos módulos ESP32 + nRF24L01+, para la materia Teoría de la Información y Sistemas de Comunicaciones.
 
+**Estado actual:** el nodo de comunicación v1 (`communication-node/`) quedó implementado a las apuradas y sirve como referencia de lo aprendido; el desarrollo activo es la **v2** (`communication-node-v2/`), más simple y sólida, con foco en rehacer bien el rendezvous/sincronización.
+
 ## Alcance de este backlog
 - Comunicación y FHSS entre los **2 módulos transceptores** (TX/RX simétricos: cada uno escucha continuamente y puede transmitir).
 - El **nodo atacante (jammer)** lo implementa un compañero: queda fuera de este backlog.
@@ -11,7 +13,7 @@ Sistema de comunicación táctica anti-jamming mediante FHSS (salto de frecuenci
 - Cada instancia habla por **puerto serial** con su módulo ESP32.
 
 ## Stack
-- Backend: **Python + FastAPI** (WebSocket para métricas en vivo) + **pyserial**.
+- Backend: **Python + Django** (con **Django Channels** para el WebSocket de métricas en vivo) + **pyserial**.
 - Frontend: HTML/JS servido por cada backend.
 
 ## Decisiones caras de cambiar
