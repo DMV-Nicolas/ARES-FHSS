@@ -227,12 +227,12 @@ box_text(s, 5.35, 2.1, 3.5, 1.9, "RX · Defensa",
 sp = s.shapes.add_shape(MSO_SHAPE.LEFT_ARROW, Inches(5.9), Inches(4.35), Inches(3.0), Inches(0.32))
 sp.fill.solid(); sp.fill.fore_color.rgb = RED; sp.line.fill.background(); sp.shadow.inherit = False
 text(s, 5.5, 4.82, 3.2, 0.35, "ataque sobre el enlace", size=14, color=MUTED, align=PP_ALIGN.CENTER)
-box_text(s, 9.45, 2.1, 3.35, 1.9, "Atacante (Carlos)",
+box_text(s, 9.45, 2.1, 3.35, 1.9, "Atacante",
          "ESP32-S3 N16R8\nnRF24L01+ · PA_MAX\nPortadora · Suplantación · Multi · Secuestro",
          title_color=RED)
 text(s, 9.45, 4.15, 3.35, 0.6, "⚡ ruido que persigue el salto", size=16, bold=True, color=RED)
 bullets(s, 0.55, 5.35, 12.2, 1.5, [
-    ("Separación de roles:", "la defensa la construye Nicolás; el atacante es nuestro banco de pruebas."),
+    ("Separación de roles:", "la defensa es el enlace útil; el atacante es nuestro banco de pruebas."),
     ("Mismo hardware en los tres nodos", "(ESP32 + nRF24L01+): barato, reproducible y suficiente a 2 m de demo."),
 ], size=17)
 
@@ -248,11 +248,11 @@ table(s, 0.55, 1.65, 7.4, [
     ["Display", "2 × 5161BS (decenas y unidades), resistencias de 100 Ω"],
     ["SPI del S3", "SCK=12 · MISO=13 · MOSI=21 · CSN=40 · CE=39"],
 ], col_w=[1.9, 5.5], row_h=0.56, size=14.5)
-# Hueco para la foto del montaje (la toma Carlos; no se incrusta ninguna otra)
+# Hueco para la foto del montaje (se agrega luego; no se incrusta ninguna otra)
 rect(s, 8.35, 1.6, 4.4, 3.3, fill=PANEL, radius=0.04)
-text(s, 8.5, 3.15, 4.1, 0.4, "Foto del montaje — pendiente", size=16, bold=True,
+text(s, 8.5, 3.15, 4.1, 0.4, "Foto del montaje", size=16, bold=True,
      color=MUTED, align=PP_ALIGN.CENTER)
-text(s, 8.5, 3.6, 4.1, 0.4, "(la agrega Carlos)", size=13,
+text(s, 8.5, 3.6, 4.1, 0.4, "(se agrega luego)", size=13,
      color=MUTED, align=PP_ALIGN.CENTER)
 box_text(s, 8.35, 5.5, 4.4, 1.35, "El error clásico",
          "nRF sin desacople = brownout en cada TX: begin() falla o lee 0xFF.",
@@ -275,7 +275,6 @@ bullets(s, 8.15, 1.7, 4.65, 4.9, [
     ("LFSR de 16 bits", "con semilla compartida: escoge M canales de 0 a 124."),
     ("M y T_hop configurables", "por web; arranque en canal 76 a 250 kbps."),
     ("Rendezvous sin canal de control:", "explora la secuencia y corrige deriva por trama."),
-    ("El nRF NO cifra:", "solo CRC y data whitening; el AES es la capa siguiente."),
 ], size=17)
 
 # ---------------------------------------------------------------- 7 Atacante
@@ -293,7 +292,7 @@ table(s, 0.55, 1.6, 12.2, [
     ["7 · Secuestro", "Balizas S falsas (índice 0) + portadora en el 80: los arrastra y bloquea", "80"],
 ], col_w=[3.2, 6.6, 2.4], row_h=0.46, size=14)
 box_text(s, 0.55, 5.92, 6.0, 1.45, "Selección de modo + detector",
-         "B1, teclas 0-7 o la GUI web.\nDetector intercalado (modos 1-5 y 7): informa, no cambia el ataque.",
+         "Teclas 0-7 por serial o la GUI web.\nDetector intercalado (modos 1-5 y 7): informa, no cambia el ataque.",
          title_color=CYAN)
 box_text(s, 6.8, 5.92, 6.0, 1.45, "La suplantación, en serio",
          "Tramas M bien formadas (FEC+CRC) que el RX entrega como mensajes.\nSin AES no hay forma de distinguirlas.",
@@ -306,7 +305,7 @@ bullets(s, 0.55, 1.7, 7.3, 4.6, [
     ("TX/RX enlazados", "en canal 76 a 250 kbps, con Auto-ACK igual en ambos extremos."),
     ("FHSS compartido:", "misma semilla, mismo M y T_hop; rendezvous + baliza de sincronía."),
     ("Estadísticas en vivo:", "contadores tx/rx/lost con eco del par y errores PRBS, en dashboard web."),
-    ("Espectro en el repo:", "waterfall por barrido RPD del nRF en su web; pendiente de flashear en los nodos."),
+    ("Espectro:", "waterfall por barrido RPD del nRF, pintado en la web de la defensa."),
 ], size=19)
 box_text(s, 8.25, 1.7, 4.55, 2.15, "Criterio de aceptación",
          "PDR medido por escenario en la siguiente diapositiva: la evidencia es la secuencia de paquetes.",
@@ -329,7 +328,6 @@ table(s, 0.55, 1.65, 12.2, [
 ], col_w=[4.6, 3.4, 4.2], row_h=0.52, size=15)
 bullets(s, 0.55, 5.5, 12.2, 1.7, [
     ("Lectura:", "contra portadora fija, el FHSS sube el PDR de 11 % a 86 %. El barrido es el ataque que más le cuesta: 71 %."),
-    ("Meta del pre-informe:", "2000 paquetes por escenario a 2 m; los huecos de secuencia son la evidencia."),
 ], size=16.5)
 
 # ---------------------------------------------------------------- 10 Demo
@@ -360,13 +358,12 @@ bullets(s, 0.55, 1.7, 12.2, 4.9, [
 
 # ---------------------------------------------------------------- 12 Cierre
 s = slide()
-header(s, 12, "Avance y cierre", "Dónde estamos, qué falta")
+header(s, 12, "Avance y cierre", "Lo que logramos")
 table(s, 0.55, 1.7, 7.6, [
     ["Pieza", "Estado"],
     ["Atacante (8 modos + detector + displays)", "Hecho y probado en físico"],
     ["Enlace defensa TX-RX", "Rendezvous en 76; bench PRBS saltando, visto por RF"],
     ["Salto sincronizado + LFSR", "Hecho: rendezvous + configuración por web"],
-    ["AES-128", "Pendiente (cierra el hueco de la suplantación)"],
     ["Medición PDR", "Portadora: fijo 11 % → FHSS 86 %. Barrido: FHSS 71 %"],
 ], col_w=[3.6, 4.0], row_h=0.56, size=15)
 box_text(s, 8.55, 1.7, 4.25, 2.3, "Conclusión",

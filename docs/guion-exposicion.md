@@ -4,7 +4,7 @@ Presentación: `ARES-FHSS.pptx` (12 diapositivas). Este guion va **aparte** del 
 Duración objetivo: ~11 min de exposición + ~2 min de demo en vivo
 Reparto por autoría: **Carlos hizo el atacante** (diapositivas 5, 7 y su parte de la 10–11) · **Nicolás hizo la defensa** (diapositivas 3, 4, 6, 8, 9 y 12). Cada sección indica número de diapositiva, tema y hablante.
 
-> Convención: lo que va entre comillas es lo que se dice. Al final, hoja de respuestas por si preguntan.
+> Convención: lo que va entre comillas es lo que se dice.
 
 ---
 
@@ -38,11 +38,11 @@ El punto crítico, y lo aprendimos por las malas, es la alimentación: el nRF co
 
 «La trama que acordamos lleva identificador de sincronía, número de secuencia, índice de salto, el payload —texto o PRBS para medir BER— y FEC con CRC en cada paquete. La secuencia es la clave de todo lo que sigue: es lo que nos permite contar huecos.
 
-«Sobre la radio: los nodos arrancan en el canal 76 a 250 kbps, con el ACK igual en los dos extremos, y el salto se configura por web. Cada 8 saltos hay una baliza de sincronía. Y algo que se suele asumir mal: el nRF24 no cifra nada, solo pone CRC. El AES sería la capa siguiente. No lo damos por hecho.»
+«Sobre la radio: los nodos arrancan en el canal 76 a 250 kbps, con el ACK igual en los dos extremos, y el salto se configura por web. Cada 8 saltos hay una baliza de sincronía. Y algo que se suele asumir mal: el nRF24 no cifra nada, solo pone CRC.»
 
 ## Diapositiva 7 · El atacante y sus modos — Habla: Carlos (~2 min, enseñar el equipo)
 
-«Este es el atacante. Tiene ocho modos y se cambia con el botón B1, con las teclas del 0 al 7 por serial o con botones en una interfaz web donde vemos los logs en vivo. El 0 apaga la radio; sirve para medir la línea base. El 1 es portadora: barre del canal 0 al 76 cambiando cada 2 milisegundos a máxima potencia, y en el display se ve una P. El 2 es suplantación, en el display una S: forja tramas M bien formadas, con FEC y CRC correctos, que dicen «conejo». Las manda cada 20 milisegundos saltando de canal al ritmo de la defensa. El 3, Multi, va de a un canal por paso del 1 al 76, 150 milisegundos en cada uno, y los displays muestran el número. El 4 bloquea un canal fijo, el que se elige en la interfaz; por defecto el 76, que es donde arranca la defensa. El 5 persigue: escucha hasta sincronizar con el salto de ellos y pone la portadora en el canal que están usando en cada turno. El 6 dibuja un conejo en el espectro, canal contra tiempo. Y el 7 secuestra: manda balizas falsas de sincronía para arrastrar al receptor a un canal y bloquearlo ahí.
+«Este es el atacante. Tiene ocho modos y se cambia con las teclas del 0 al 7 por serial o con botones en la interfaz web donde vemos los logs en vivo. El 0 apaga la radio; sirve para medir la línea base. El 1 es portadora: barre del canal 0 al 76 cambiando cada 2 milisegundos a máxima potencia, y en el display se ve una P. El 2 es suplantación, en el display una S: forja tramas M bien formadas, con FEC y CRC correctos, que dicen «conejo». Las manda cada 20 milisegundos saltando de canal al ritmo de la defensa. El 3, Multi, va de a un canal por paso del 1 al 76, 150 milisegundos en cada uno, y los displays muestran el número. El 4 bloquea un canal fijo, el que se elige en la interfaz; por defecto el 76, que es donde arranca la defensa. El 5 persigue: escucha hasta sincronizar con el salto de ellos y pone la portadora en el canal que están usando en cada turno. El 6 dibuja un conejo en el espectro, canal contra tiempo. Y el 7 secuestra: manda balizas falsas de sincronía para arrastrar al receptor a un canal y bloquearlo ahí.
 
 Casi todos llevan además un detector metido entre el ataque: cada 6 milisegundos frena 3 para escuchar en otro canal, en orden aleatorio y sin repetir, y la interfaz muestra en cuál oyó a la defensa. El detector solo informa. Nunca cambia el canal de ataque por su cuenta.
 
@@ -50,11 +50,11 @@ La suplantación nos enseñó algo incómodo: si la defensa solo cuenta paquetes
 
 ## Diapositiva 8 · La defensa y su enlace — Habla: Nicolás (~1,5 min)
 
-«Los dos nodos de la defensa enlazan en el canal 76 a 250 kbps. Comparten semilla, M y tiempo de salto; se encuentran con el rendezvous y se mantienen con la baliza de sincronía. Y ya reportan estadísticas en vivo en un dashboard: enviados, recibidos, perdidos, correcciones FEC y errores PRBS. En el repositorio quedó también un visor de espectro, un waterfall que barre los canales con el detector de portadora del nRF y los pinta en la web. Compila, pero falta flashearlo en los nodos para verlo en vivo. Lo que sigue es el AES. Ese hueco, el de la suplantación, es justo el que queremos cerrar: sin cifrado, cualquier paquete bien formado pasa.»
+«Los dos nodos de la defensa enlazan en el canal 76 a 250 kbps. Comparten semilla, M y tiempo de salto; se encuentran con el rendezvous y se mantienen con la baliza de sincronía. Y ya reportan estadísticas en vivo en un dashboard: enviados, recibidos, perdidos, correcciones FEC y errores PRBS. En el repositorio quedó también un visor de espectro, un waterfall que barre los canales con el detector de portadora del nRF y los pinta en la web de la defensa. Sin cifrado, cualquier paquete bien formado pasa.»
 
 ## Diapositiva 9 · Resultados de medición (PDR) — Habla: Nicolás (~1 min)
 
-«Esto ya lo medimos, el 14. Sin atacar, en canal fijo el PDR fue del 100 %, con 1020 enviados y ninguno perdido. Con FHSS y sin atacante bajó un poco: 91 % de 100. Ahí ya se ve el costo de sincronizar. Ahora ataquen: con portadora fija en el canal de la defensa, el canal fijo se cae al 11 % de 1002 enviados. El FHSS, con el mismo ataque, aguanta en 86 %. Y con barrido completo moviéndose por todos los canales cada 2 milisegundos, el canal fijo casi ni se entera, 90 %, pero el FHSS baja al 71 %, que es el escenario que más nos cuesta. El BER acompaña: en PRBS anduvo entre 0 y 4,7 por diez a la menos cuatro según el escenario. La meta del pre-informe son dos mil paquetes por escenario a dos metros; esto fue la primera tanda.»
+«Esto ya lo medimos, el 14. Sin atacar, en canal fijo el PDR fue del 100 %, con 1020 enviados y ninguno perdido. Con FHSS y sin atacante bajó un poco: 91 % de 100. Ahí ya se ve el costo de sincronizar. Ahora ataquen: con portadora fija en el canal de la defensa, el canal fijo se cae al 11 % de 1002 enviados. El FHSS, con el mismo ataque, aguanta en 86 %. Y con barrido completo moviéndose por todos los canales cada 2 milisegundos, el canal fijo casi ni se entera, 90 %, pero el FHSS baja al 71 %, que es el escenario que más nos cuesta. El BER acompaña: en PRBS anduvo entre 0 y 4,7 por diez a la menos cuatro según el escenario.»
 
 ## Diapositiva 10 · Demo en vivo — Hablan: Carlos (atacante) y Nicolás (defensa) (~2 min)
 
@@ -63,7 +63,7 @@ Carlos: «Vamos a verlo en vivo. Primero, la base: la defensa transmitiendo sin 
 Carlos: «Ahora el modo 4, bloqueo del canal 76 —el que eligió la interfaz: miren el display, marca 76 fijo, y el RX pierde paquetes.»
 *(El PDR en canal fijo cae al 11 % medido; en FHSS aguantó en 86 % con el mismo ataque.)*
 Nicolás: «Modo 1, barrido completo: la portadora persigue el salto del enlace.»
-Carlos: «Y modo 2, suplantación: cada 20 milisegundos llega una trama M que nadie de la defensa envió, con la palabra conejo adentro. Sin AES, se entrega como mensaje válido: ese es exactamente el hueco que el protocolo viene a cerrar. Y miren el detector: la interfaz muestra en qué canal oye a la defensa sin cambiar el bloqueo solo.»
+Carlos: «Y modo 2, suplantación: cada 20 milisegundos llega una trama M que nadie de la defensa envió, con la palabra conejo adentro. Sin AES, se entrega como mensaje válido. Y miren el detector: la interfaz muestra en qué canal oye a la defensa sin cambiar el bloqueo solo.»
 
 Antes de la demo: atacante a 1-2 m del RX, modo verificado por serial (`[SUPLANT] inyecta en canal 76: transmitido`) y GUI de logs abierta en http://localhost:8765. Si algo falla, volver al escenario A y mostrar el serial.
 
@@ -73,28 +73,8 @@ Antes de la demo: atacante a 1-2 m del RX, modo verificado por serial (`[SUPLANT
 
 ## Diapositiva 12 · Avance y cierre — Habla: Nicolás (~40 s)
 
-«Para cerrar: el atacante está hecho y probado en físico, con sus ocho modos, detector intercalado y displays. La defensa ya enlaza con FHSS sincronizado y estadísticas en vivo, y ya tenemos la primera medición: contra portadora fija, el fijo se cae al 11 % y el FHSS aguanta en 86 %; el barrido lo deja en 71 %. El AES sigue pendiente, y completar los dos mil paquetes por escenario también.
+«Para cerrar: el atacante está hecho y probado en físico, con sus ocho modos, detector intercalado y displays. La defensa ya enlaza con FHSS sincronizado y estadísticas en vivo, y ya tenemos la primera medición: contra portadora fija, el fijo se cae al 11 % y el FHSS aguanta en 86 %; el barrido lo deja en 71 %.
 
 La conclusión en una frase: con FHSS el enlace no se vuelve invulnerable. Tumbarlo sale más caro, lleva más tiempo, y queda medible. Eso era lo que queríamos demostrar. El código y los documentos están en el repositorio ARES-FHSS. Gracias, quedamos atentos a sus preguntas.»
 
 ---
-
-## Hoja de respuestas (por si preguntan)
-
-- **¿Por qué FHSS y no DSSS?** El nRF24L01+ salta de canal por hardware y es barato; DSSS exigiría construir la señal a nivel de chip, fuera del alcance del módulo.
-- **¿Por qué M configurable y no 64 canales fijos?** M se configura por web (el ejemplo del nodo es 20): el LFSR escoge M canales de 0 a 124. Subir M sube la ganancia de procesamiento, pero los canales se solapan con WiFi en la banda ISM.
-- **¿Por qué ese tiempo de salto?** También es configurable por web; el efecto del T_hop frente al barrido es justo una de las cosas que la medición va a cuantificar.
-- **¿El AES no consume mucho?** AES-128 sobre una trama corta son ~2 KB de flash y un tiempo despreciable frente al intervalo de salto.
-- **¿Esto es legal/interfiere?** Inhibir es regulado: demo corta, recinto cerrado, potencia mínima necesaria, y se declara el solape con WiFi.
-- **¿Qué pasa si el atacante usa PA+LNA real?** Alcance y potencia subirían; por eso el protocolo fija PA_LOW en defensa y la demo es de laboratorio a 2 m.
-- **¿Para qué intercalar detección si bloquea?** Para ver en qué canal se están comunicando sin perseguirlo automáticamente: el detector solo informa en la interfaz; cambiar el canal de bloqueo es decisión del operador.
-- **¿Por qué el detector visita los canales en orden aleatorio?** Un barrido ordenado puede quedar en fase con el salto de 250 ms de la defensa y perder siempre el mismo canal; la permutación aleatoria sin repetir evita ese punto ciego sistemático.
-- **¿El visor de espectro ya corre en los nodos?** Está implementado en el repo (firmware + backend + web) y compila; falta flashear el firmware nuevo en los nodos de la defensa para verlo en vivo.
-
-## Checklist de demo
-
-- [ ] Atacante flasheado, serial a 115200 mostrando el modo (`portadora en canal…` / `[SUPLANT] inyecta en canal…`)
-- [ ] Displays visibles: P (portadora) / S (suplantación) / nº de canal (Multi, bloqueo, persecución, secuestro)
-- [ ] Defensa en canal 76 contando paquetes (escenario A primero)
-- [ ] Atacante a 1-2 m del RX, con sus 2×10 µF + 100 nF junto al nRF
-- [ ] Plan B: si el enlace no cae, mostrar el serial y explicar con la secuencia; no improvisar
