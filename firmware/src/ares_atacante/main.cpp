@@ -21,6 +21,8 @@ static const byte PIPE[6] = "NODO1";     // direccion de la defensa (trx_node DI
 static uint8_t canalesEsp[16] = {5, 15, 25, 35, 45, 55, 65, 75, 76};
 static uint8_t nCanalesEsp = 9;
 static uint8_t canalBloqueo = 76;
+static char textoSuplant[12] = "conejo";  // payload de la suplantacion (GUI/serial 'T<texto>')
+static uint8_t textoSuplantLen = 6;
 static uint8_t ataqueCanalActual = 255;  // canal TX actual en modos 2 y 7 (para el espectro)
 static uint8_t atkBits[16] = {0};         // canales atacados en la pasada en curso (para [SPEC])
 static inline void marcar_atk(uint8_t ch) {
@@ -600,6 +602,15 @@ static void aplicar_config(char tipo, const String& buf) {
     if (modo == M_BLOQUEO) bloqIniciado = false;  // reaplica al instante
     return;
   }
+  if (tipo == 'T') {  // T<texto>\n : mensaje de la suplantacion (max 11 chars impresos)
+    uint8_t n = (uint8_t)min((int)buf.length(), 11);
+    if (n == 0) return;
+    memcpy(textoSuplant, buf.c_str(), n);
+    textoSuplant[n] = '\0';
+    textoSuplantLen = n;
+    Serial.printf("[CONFIG] mensaje suplantacion = %s\n", textoSuplant);
+    return;
+  }
   if (tipo == 'D') {  // D<min>,<max>\n : rango del detector (0..124)
     int coma = buf.indexOf(',');
     if (coma < 0) return;
@@ -641,12 +652,12 @@ static void revisar_selector() {
         aplicar_config(cfgTipo, cfgBuf);
         cfgTipo = 0;
         cfgBuf = "";
-      } else if ((c >= '0' && c <= '9') || c == ',') {
+      } else if ((c >= '0' && c <= '9') || c == ',' || (cfgTipo == 'T' && c >= 32 && c < 127)) {
         cfgBuf += c;
       }
       continue;
     }
-    if (c == 'C' || c == 'L' || c == 'D') {
+    if (c == 'C' || c == 'L' || c == 'D' || c == 'T') {
       cfgTipo = c;
       cfgBuf = "";
     } else if (c == '1') fijar_modo(M_PORTADORA);
@@ -686,8 +697,8 @@ static void inyectar() {
   // "conejo"; la defensa la acepta y entrega como mensaje del par.
   static uint8_t seq = 0;
   uint8_t payload[FEC_IN] = {0};
-  payload[0] = 6;
-  memcpy(&payload[1], "conejo", 6);
+  payload[0] = textoSuplantLen;
+  memcpy(&payload[1], textoSuplant, textoSuplantLen);
   uint8_t frame[FRAME_SIZE] = {0};
   frame[0] = PROTOCOL_VERSION;
   frame[1] = seq++;
