@@ -39,7 +39,8 @@ Presupuesto estimado: $161.000 COP (ver `recomendaciones_esenciales_fhss.md`).
 Los picos transitorios de corriente durante la conmutación de transmisión del nRF24L01+ provocan caídas de tensión (*brownouts*) que reinician sus registros internos. Reglas:
 
 - La radio recibe **3.3 V siempre** (del regulador dedicado del adaptador o del pin 3V3 del ESP32 en pruebas).
-- Condensadores de desacoplo **cerca del módulo**: uno electrolítico de 47–100 µF y uno cerámico de 100 nF entre VCC y GND.
+- Condensadores de desacoplo **cerca del modulo**: uno electrolitico de 47-100 µF y uno ceramico de 100 nF entre VCC y GND.
+  Montaje real del nodo atacante de Carlos (2026-12-09): 2 x 10 µF + 1 x 100 nF en el modulo nRF, version estandar con antena PCB integrada (sin PA+LNA ni antena externa SMA).
 - GND compartido entre ESP32 y transceptor.
 - Comprobar con multímetro que la tensión se mantenga estable durante la transmisión.
 
