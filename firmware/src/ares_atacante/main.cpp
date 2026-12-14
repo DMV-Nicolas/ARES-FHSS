@@ -226,6 +226,7 @@ static void canales_especificos() {
 // radio en TX, lista para writeFast/startConstCarrier al volver.
 static bool detEscuchando = false, detRecienSalido = false;
 static bool detPrioridad = false;  // busqueda de persecucion: escuchar continuo, sin rebanadas de ataque
+static bool detContinua = false;   // modo 0 (parado): escaneo continuo por todo el rango, sin portadora
 static bool detector_rebanada() {
   static uint8_t canalEscucha = 1, ultimoReportado = 255;
   static bool configurado = false;
@@ -234,6 +235,7 @@ static bool detector_rebanada() {
   static bool specListo = false;
   static unsigned long ultimoPasoDet = 0;
   static uint8_t busqCada = 0;  // cada 10 pasos de busqueda se intercala el 76 (rendezvous/fijo de la defensa)
+  static uint16_t busqIdx = 0, pasosDesdeEmit = 0;
   static unsigned long ultimoScanPrint = 0;
   uint8_t nPerm = detMax - detMin + 1;
   auto nuevaPasada = [&]() {  // emite la fila SPEC de la pasada que cierra y remezcla el rango
@@ -273,7 +275,7 @@ static bool detector_rebanada() {
   else if (modo == M_CONEJO || modo == M_SECUESTRO) atkNow = ataqueCanalActual; // TX bursts: suplantacion salta por su tabla; secuestro barre balizas y luego fija el 80
   else if (modo == M_PERSIGUE) atkNow = persigueCanal;
   marcar_atk(atkNow);
-  if (detPrioridad || (millis() % 6) < 3) {
+  if (detPrioridad || detContinua || (millis() % 6) < 3) {
     if (!detEscuchando) {
       detEscuchando = true;
       ultimoReportado = 255;
@@ -330,11 +332,16 @@ static bool detector_rebanada() {
         }
       }
     }
-    if (detPrioridad && millis() - ultimoPasoDet >= ((canalEscucha == 76 || (prevSpecBits[canalEscucha / 8] >> (7 - (canalEscucha % 8)) & 1)) ? 15 : 3)) {  // busqueda: dwell 15 ms en el 76 y en canales con energia la pasada anterior
+    if ((detPrioridad || detContinua) && millis() - ultimoPasoDet >= (detPrioridad ? ((canalEscucha == 76 || (prevSpecBits[canalEscucha / 8] >> (7 - (canalEscucha % 8)) & 1)) ? 15 : 12) : 3)) {  // continua: 3 ms/canal por el rango; busqueda: tabla+76 con dwell 12-15 ms
       ultimoPasoDet = millis();
       ultimoReportado = 255;  // en cada canal nuevo se puede volver a reportar deteccion
-      if (detPermIdx >= nPerm) nuevaPasada();
-      canalEscucha = (busqCada++ % 10 == 9) ? 76 : detPerm[detPermIdx++];
+      if (detPrioridad) {
+        if (++pasosDesdeEmit >= nPerm) { nuevaPasada(); pasosDesdeEmit = 0; }
+        canalEscucha = (busqCada++ % 10 == 9) ? 76 : hop_table[(busqIdx++) % hop_count];
+      } else {
+        if (detPermIdx >= nPerm) nuevaPasada();
+        canalEscucha = detPerm[detPermIdx++];
+      }
       detCanalEscucha = canalEscucha;
       radio.ce(LOW);  // cambiar de canal con CE alto no reengancha el PLL: RPD/frames quedaban en cero
       radio.flush_rx();
@@ -604,8 +611,9 @@ static void fijar_modo(Modo m) {
   if (m == M_BLOQUEO) bloqIniciado = false;
   if (m == M_PERSIGUE) persigIniciado = false;
   else detPrioridad = false;  // al salir de persecucion se apaga la busqueda continua
+  if (m != M_APAGADO) detContinua = false;  // al salir de solo-escucha vuelve el intercalado normal
   if (m == M_SECUESTRO) secuesIniciado = false;
-  Serial.printf("MODO %s\n", m == M_PORTADORA ? "barrido" : m == M_CONEJO ? "suplantacion" : m == M_CANALES ? "multi" : m == M_BLOQUEO ? "bloqueo fijo 76" : m == M_PERSIGUE ? "persiguiendo su salto" : m == M_DIBUJO ? "dibujando el conejo" : m == M_SECUESTRO ? "secuestro de baliza" : "radio apagada");
+  Serial.printf("MODO %s\n", m == M_PORTADORA ? "barrido" : m == M_CONEJO ? "suplantacion" : m == M_CANALES ? "multi" : m == M_BLOQUEO ? "bloqueo fijo 76" : m == M_PERSIGUE ? "persiguiendo su salto" : m == M_DIBUJO ? "dibujando el conejo" : m == M_SECUESTRO ? "secuestro de baliza" : "solo escucha");
 }
 
 static void aplicar_config(char tipo, const String& buf) {
@@ -816,11 +824,18 @@ void loop() {
     if (!apagada) {
       apagada = true;
       radio.stopConstCarrier();
-      radio.powerDown();
+      radio.powerUp();
+      radio.setCRCLength(RF24_CRC_16);
+      radio.setAutoAck(false);
+      radio.setDataRate(RF24_250KBPS);
+      radio.openReadingPipe(1, PIPE);
+      radio.stopListening();
       display_bits(0);
-      Serial.println("[APAGADO] radio en powerDown");
+      Serial.println("[APAGADO] solo escucha (sin portadora)");
     }
-    estabaPortadora = true;  // al salir, el rearme la vuelve a encender
+    detContinua = true;  // parado: escaneo continuo a maxima frecuencia (sin ataque)
+    detector_rebanada();
+    estabaPortadora = true;  // al salir, el rearme prepara TX
     return;
   }
   static bool apagada = false;

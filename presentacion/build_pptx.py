@@ -282,7 +282,7 @@ s = slide()
 header(s, 7, "Firmware del atacante", "Ocho modos, dos displays que los cuentan")
 table(s, 0.55, 1.6, 12.2, [
     ["Modo (tecla/serial)", "Qué hace", "Display"],
-    ["0 · Apagado", "Radio en powerDown: línea base para medir", "—"],
+    ["0 · Solo escucha", "Escaneo continuo sin portadora: línea base para medir", "—"],
     ["1 · Barrido", "Barrido del rango cada 2 ms con PA_MAX", "b"],
     ["2 · Suplantación", "Tramas M válidas «conejo» cada 20 ms siguiendo su salto (NODO1)", "S"],
     ["3 · Multi", "Portadora fija 150 ms en cada canal de la lista elegida", "nº de canal"],
