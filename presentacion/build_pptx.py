@@ -317,25 +317,27 @@ box_text(s, 8.25, 4.05, 4.55, 2.15, "Dato de montaje",
 
 # ---------------------------------------------------------------- 9 Medición
 s = slide()
-header(s, 9, "Plan de medición", "Medición por PDR")
-table(s, 0.55, 1.7, 12.2, [
-    ["Escenario", "Atacante", "Qué se registra en el RX"],
-    ["A · Base", "Apagado", "PDR base: recibidos / esperados por segundo"],
-    ["B · Portadora", "Fija en el canal elegido (modo 4)", "Caída de PDR y huecos de secuencia"],
-    ["C · Barrido", "0-76 cada 2 ms (modo 1)", "PDR persiguiendo el salto"],
-    ["D · Suplantación", "Tramas M falsas cada 20 ms (modo 2)", "Falsos entregados como mensajes (medido: +15/+25 en 6 s)"],
-], col_w=[2.4, 4.3, 5.5], row_h=0.62, size=15.5)
-bullets(s, 0.55, 5.25, 12.2, 1.6, [
-    ("El nodo ya reporta diagnóstico:", "contadores tx/rx/lost, correcciones FEC y errores PRBS (BER), con eco del par para pérdida absoluta."),
+header(s, 9, "Resultados de medición", "Lo medido el 14/12 (PDR del emisor)")
+table(s, 0.55, 1.65, 12.2, [
+    ["Escenario", "PDR emisor", "Calidad (BER)"],
+    ["Sin ataque · canal fijo", "100 % (1020 enviados)", "FEC 5,8×10⁻⁶ · PRBS 0"],
+    ["Sin ataque · FHSS", "91 % (100)", "PRBS 2,1×10⁻³"],
+    ["Portadora fija → canal fijo", "11 % (1002)", "PRBS 3,2×10⁻⁵"],
+    ["Portadora fija → FHSS", "86 % (101)", "FEC 2,1×10⁻⁴ · PRBS 0"],
+    ["Barrido 0-76 → canal fijo", "90 % (1026)", "PRBS 2,3×10⁻⁵"],
+    ["Barrido 0-76 → FHSS", "71 % (103)", "PRBS 4,7×10⁻⁴"],
+], col_w=[4.6, 3.4, 4.2], row_h=0.52, size=15)
+bullets(s, 0.55, 5.5, 12.2, 1.7, [
+    ("Lectura:", "contra portadora fija, el FHSS sube el PDR de 11 % a 86 %. El barrido es el ataque que más le cuesta: 71 %."),
     ("Meta del pre-informe:", "2000 paquetes por escenario a 2 m; los huecos de secuencia son la evidencia."),
-], size=17)
+], size=16.5)
 
 # ---------------------------------------------------------------- 10 Demo
 s = slide()
 header(s, 10, "Demo en vivo", "Guion de 2 minutos")
 bullets(s, 0.55, 1.7, 7.4, 4.9, [
     ("1. Base:", "defensa enviando; el RX cuenta sin pérdidas (escenario A)."),
-    ("2. Modo 4:", "bloqueo del canal 76: el display muestra 76 y el PDR se desploma (medido ~20 %)."),
+    ("2. Modo 4:", "bloqueo del canal 76: el display muestra 76 y el PDR se desploma (medido: 11 % en canal fijo)."),
     ("3. Modo 1:", "barrido completo: la portadora persigue el salto y el PDR se desploma."),
     ("4. Modo 2:", "suplantación — y la discusión: sin AES, este paquete falso se entrega como bueno."),
 ], size=19)
@@ -365,7 +367,7 @@ table(s, 0.55, 1.7, 7.6, [
     ["Enlace defensa TX-RX", "Rendezvous en 76; bench PRBS saltando, visto por RF"],
     ["Salto sincronizado + LFSR", "Hecho: rendezvous + configuración por web"],
     ["AES-128", "Pendiente (cierra el hueco de la suplantación)"],
-    ["Medición PDR A-D", "Base 100 % vs portadora fija ~20 % medido; resto en curso"],
+    ["Medición PDR", "Portadora: fijo 11 % → FHSS 86 %. Barrido: FHSS 71 %"],
 ], col_w=[3.6, 4.0], row_h=0.56, size=15)
 box_text(s, 8.55, 1.7, 4.25, 2.3, "Conclusión",
          "Con FHSS el enlace no se vuelve invulnerable.\nTumbarlo sale más caro, lleva más tiempo y queda medible.",

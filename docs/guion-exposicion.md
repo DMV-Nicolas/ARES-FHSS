@@ -52,16 +52,16 @@ La suplantación nos enseñó algo incómodo: si la defensa solo cuenta paquetes
 
 «Los dos nodos de la defensa enlazan en el canal 76 a 250 kbps. Comparten semilla, M y tiempo de salto; se encuentran con el rendezvous y se mantienen con la baliza de sincronía. Y ya reportan estadísticas en vivo en un dashboard: enviados, recibidos, perdidos, correcciones FEC y errores PRBS. En el repositorio quedó también un visor de espectro, un waterfall que barre los canales con el detector de portadora del nRF y los pinta en la web. Compila, pero falta flashearlo en los nodos para verlo en vivo. Lo que sigue es el AES. Ese hueco, el de la suplantación, es justo el que queremos cerrar: sin cifrado, cualquier paquete bien formado pasa.»
 
-## Diapositiva 9 · Plan y resultados de medición (PDR) — Habla: Nicolás (~1 min)
+## Diapositiva 9 · Resultados de medición (PDR) — Habla: Nicolás (~1 min)
 
-«La medición tiene cuatro escenarios. En el A el atacante está apagado y tenemos el PDR de referencia. En el B va con portadora fija en el canal que elegimos. En el C barre todo el rango persiguiendo el salto. Y en el D suplantamos paquetes para contar cuántos falsos acepta el receptor. El nodo ya reporta contadores y errores PRBS, y el eco del par nos deja estimar la pérdida absoluta. La métrica es simple: recibidos sobre esperados. La evidencia, los huecos en la secuencia. Ya medimos una primera cosa: sin atacante llegó el 100 %; con la portadora fija en su canal, como el 20 %. La meta del pre-informe son dos mil paquetes por escenario a dos metros.»
+«Esto ya lo medimos, el 14. Sin atacar, en canal fijo el PDR fue del 100 %, con 1020 enviados y ninguno perdido. Con FHSS y sin atacante bajó un poco: 91 % de 100. Ahí ya se ve el costo de sincronizar. Ahora ataquen: con portadora fija en el canal de la defensa, el canal fijo se cae al 11 % de 1002 enviados. El FHSS, con el mismo ataque, aguanta en 86 %. Y con barrido completo moviéndose por todos los canales cada 2 milisegundos, el canal fijo casi ni se entera, 90 %, pero el FHSS baja al 71 %, que es el escenario que más nos cuesta. El BER acompaña: en PRBS anduvo entre 0 y 4,7 por diez a la menos cuatro según el escenario. La meta del pre-informe son dos mil paquetes por escenario a dos metros; esto fue la primera tanda.»
 
 ## Diapositiva 10 · Demo en vivo — Hablan: Carlos (atacante) y Nicolás (defensa) (~2 min)
 
 Carlos: «Vamos a verlo en vivo. Primero, la base: la defensa transmitiendo sin atacante.»
 *(Escenario A: contar paquetes en el RX de Nicolás.)*
 Carlos: «Ahora el modo 4, bloqueo del canal 76 —el que eligió la interfaz: miren el display, marca 76 fijo, y el RX pierde paquetes.»
-*(El PDR de la defensa cae a ~20 %.)*
+*(El PDR en canal fijo cae al 11 % medido; en FHSS aguantó en 86 % con el mismo ataque.)*
 Nicolás: «Modo 1, barrido completo: la portadora persigue el salto del enlace.»
 Carlos: «Y modo 2, suplantación: cada 20 milisegundos llega una trama M que nadie de la defensa envió, con la palabra conejo adentro. Sin AES, se entrega como mensaje válido: ese es exactamente el hueco que el protocolo viene a cerrar. Y miren el detector: la interfaz muestra en qué canal oye a la defensa sin cambiar el bloqueo solo.»
 
@@ -73,7 +73,7 @@ Antes de la demo: atacante a 1-2 m del RX, modo verificado por serial (`[SUPLANT
 
 ## Diapositiva 12 · Avance y cierre — Habla: Nicolás (~40 s)
 
-«Para cerrar: el atacante está hecho y probado en físico, con sus ocho modos, detector intercalado y displays. La defensa ya enlaza con FHSS sincronizado y estadísticas en vivo; el AES y los datos completos por escenario siguen en curso. Y la medición por PDR en los cuatro escenarios es el paso que sigue.
+«Para cerrar: el atacante está hecho y probado en físico, con sus ocho modos, detector intercalado y displays. La defensa ya enlaza con FHSS sincronizado y estadísticas en vivo, y ya tenemos la primera medición: contra portadora fija, el fijo se cae al 11 % y el FHSS aguanta en 86 %; el barrido lo deja en 71 %. El AES sigue pendiente, y completar los dos mil paquetes por escenario también.
 
 La conclusión en una frase: con FHSS el enlace no se vuelve invulnerable. Tumbarlo sale más caro, lleva más tiempo, y queda medible. Eso era lo que queríamos demostrar. El código y los documentos están en el repositorio ARES-FHSS. Gracias, quedamos atentos a sus preguntas.»
 
