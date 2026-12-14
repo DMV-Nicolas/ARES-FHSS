@@ -285,7 +285,7 @@ table(s, 0.55, 1.6, 12.2, [
     ["0 · Apagado", "Radio en powerDown: línea base para medir", "—"],
     ["1 · Barrido", "Barrido del rango cada 2 ms con PA_MAX", "b"],
     ["2 · Suplantación", "Tramas M válidas «conejo» cada 20 ms siguiendo su salto (NODO1)", "S"],
-    ["3 · Multi", "Portadora secuencial por el rango (defecto 1→76), 150 ms por canal", "nº de canal"],
+    ["3 · Multi", "Portadora fija 150 ms en cada canal de la lista elegida", "nº de canal"],
     ["4 · Bloqueo de canal", "Portadora fija en el canal elegido por GUI (defecto 76)", "canal bloqueado"],
     ["5 · Persecución", "Sincroniza con su salto y pone portadora en su canal (250 ms)", "canal actual"],
     ["6 · Dibujo", "Pinta la foto del conejo en el espectro: canales 0-99, 8 ms/píxel", "—"],

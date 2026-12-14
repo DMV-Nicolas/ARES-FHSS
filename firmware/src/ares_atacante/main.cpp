@@ -196,19 +196,20 @@ static void portadora() {
 }
 
 static void canales_especificos() {
-  // Multi: barrido secuencial por el rango configurado (detMin..detMax,
-  // defecto 1..76) de a un canal por paso (150 ms): el display muestra el canal actual.
+  // Multi: portadora fija 150 ms en cada canal de la LISTA elegida en la
+  // GUI (comando 'L...', defecto 5,15,...,76), alternando en orden y
+  // volviendo a empezar. El rango del slider es del detector y del barrido.
   static unsigned long ultimoPaso = 0;
-  static uint8_t canal = 1;
+  static uint8_t idx = 0, canal = canalesEsp[0];
   unsigned long ahora = millis();
   if (ahora - ultimoPaso >= 150) {
     ultimoPaso = ahora;
-    if (canal < detMin || canal > detMax) canal = detMin;  // el rango cambio a mitad
+    canal = canalesEsp[idx % nCanalesEsp];
+    idx++;
     canalActual = canal;
     marcar_atk(canal);
     Serial.printf("canal especifico %u\n", canal);
     radio.startConstCarrier(RF24_PA_MAX, canal);
-    canal = canal >= detMax ? detMin : canal + 1;
   }
   mostrar_canal(canalActual == 255 ? canal : canalActual);
 }
