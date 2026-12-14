@@ -205,7 +205,7 @@ static void canales_especificos() {
   if (ahora - ultimoPaso >= 150) {
     ultimoPaso = ahora;
     canal = canalesEsp[idx % nCanalesEsp];
-    idx++;
+    idx = (idx + 1) % nCanalesEsp;  // sin esto, idx (uint8) al pasar 255 salta indices de la lista
     canalActual = canal;
     marcar_atk(canal);
     Serial.printf("canal especifico %u\n", canal);
