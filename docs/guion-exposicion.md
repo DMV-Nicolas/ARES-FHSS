@@ -46,7 +46,7 @@ El punto crítico, y lo aprendimos por las malas, es la alimentación: el nRF co
 
 Casi todos llevan además un detector metido entre el ataque: cada 6 milisegundos frena 3 para escuchar en otro canal, en orden aleatorio y sin repetir, y la interfaz muestra en cuál oyó a la defensa. El detector solo informa. Nunca cambia el canal de ataque por su cuenta.
 
-La suplantación nos enseñó algo incómodo: si la defensa solo cuenta paquetes, el falso cuenta como bueno. Lo medimos. En 6 segundos entraron 15 paquetes falsos en un receptor y 25 en el otro. Por eso el protocolo pide secuencia y AES: lo que no firmó la defensa debería descartarse.»
+La suplantación nos enseñó algo incómodo: si la defensa solo cuenta paquetes, el falso cuenta como bueno. Lo medimos. En 6 segundos entraron 15 paquetes falsos en un receptor y 25 en el otro.»
 
 ## Diapositiva 8 · La defensa y su enlace — Habla: Nicolás (~1,5 min)
 
@@ -56,7 +56,7 @@ La suplantación nos enseñó algo incómodo: si la defensa solo cuenta paquetes
 
 «Esto ya lo medimos, el 14. Sin atacar, en canal fijo el PDR fue del 100 %, con 1020 enviados y ninguno perdido. Con FHSS y sin atacante bajó un poco: 91 % de 100. Ahí ya se ve el costo de sincronizar. Ahora ataquen: con portadora fija en el canal de la defensa, el canal fijo se cae al 11 % de 1002 enviados. El FHSS, con el mismo ataque, aguanta en 86 %. Y con barrido completo moviéndose por todos los canales cada 2 milisegundos, el canal fijo casi ni se entera, 90 %, pero el FHSS baja al 71 %, que es el escenario que más nos cuesta. El BER acompaña: en PRBS anduvo entre 0 y 4,7 por diez a la menos cuatro según el escenario.»
 
-## Diapositiva 10 · Demo en vivo — Hablan: Carlos (atacante) y Nicolás (defensa) (~2 min)
+## Diapositiva 10 · Demo en vivo — Hablan: Carlos (atacante) y Nicolás (defensa)
 
 Carlos: «Vamos a verlo en vivo. Primero, la base: la defensa transmitiendo sin atacante.»
 *(Escenario A: contar paquetes en el RX de Nicolás.)*

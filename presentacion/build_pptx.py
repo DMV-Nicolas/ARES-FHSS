@@ -332,7 +332,7 @@ bullets(s, 0.55, 5.5, 12.2, 1.7, [
 
 # ---------------------------------------------------------------- 10 Demo
 s = slide()
-header(s, 10, "Demo en vivo", "Guion de 2 minutos")
+header(s, 10, "Demo en vivo", "Base, bloqueo, barrido y suplantación")
 bullets(s, 0.55, 1.7, 7.4, 4.9, [
     ("1. Base:", "defensa enviando; el RX cuenta sin pérdidas (escenario A)."),
     ("2. Modo 4:", "bloqueo del canal 76: el display muestra 76 y el PDR se desploma (medido: 11 % en canal fijo)."),
