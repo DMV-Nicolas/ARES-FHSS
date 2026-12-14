@@ -248,10 +248,12 @@ table(s, 0.55, 1.65, 7.4, [
     ["Display", "2 × 5161BS (decenas y unidades), resistencias de 100 Ω"],
     ["SPI del S3", "SCK=12 · MISO=13 · MOSI=21 · CSN=40 · CE=39"],
 ], col_w=[1.9, 5.5], row_h=0.56, size=14.5)
-if MONTAJE.exists():
-    s.shapes.add_picture(str(MONTAJE), Inches(8.35), Inches(1.6), Inches(4.4), Inches(3.3))
-    text(s, 8.35, 5.0, 4.4, 0.35, "Montaje en protoboard (fuente: docs del proyecto)",
-         size=12, color=MUTED, align=PP_ALIGN.CENTER)
+# Hueco para la foto del montaje (la toma Carlos; no se incrusta ninguna otra)
+rect(s, 8.35, 1.6, 4.4, 3.3, fill=PANEL, radius=0.04)
+text(s, 8.5, 3.15, 4.1, 0.4, "Foto del montaje — pendiente", size=16, bold=True,
+     color=MUTED, align=PP_ALIGN.CENTER)
+text(s, 8.5, 3.6, 4.1, 0.4, "(la agrega Carlos)", size=13,
+     color=MUTED, align=PP_ALIGN.CENTER)
 box_text(s, 8.35, 5.5, 4.4, 1.35, "El error clásico",
          "nRF sin desacople = brownout en cada TX: begin() falla o lee 0xFF.",
          title_color=AMBER)
@@ -366,7 +368,7 @@ table(s, 0.55, 1.7, 7.6, [
     ["Medición PDR A-D", "Base 100 % vs portadora fija ~20 % medido; resto en curso"],
 ], col_w=[3.6, 4.0], row_h=0.56, size=15)
 box_text(s, 8.55, 1.7, 4.25, 2.3, "Conclusión",
-         "FHSS no hace el enlace invulnerable:\nhace el ataque caro, lento y medible.",
+         "Con FHSS el enlace no se vuelve invulnerable.\nTumbarlo sale más caro, lleva más tiempo y queda medible.",
          title_color=GREEN)
 box_text(s, 8.55, 4.2, 4.25, 2.0, "Preguntas",
          "github.com/DMV-Nicolas/ARES-FHSS\n¡Gracias!",
@@ -374,23 +376,7 @@ box_text(s, 8.55, 4.2, 4.25, 2.0, "Preguntas",
 text(s, 0.55, 6.35, 7.6, 0.5, "Fuentes: pre-informe y docs del repo ARES-FHSS · firmware/src/ares_atacante",
      size=13, color=MUTED)
 
-NOTAS = [
-    "[CARLOS] Saludo: somos Carlos y Nicolas. ARES-FHSS: enlace tactico anti-jamming con ESP32 + nRF24. Frase de apertura: no prometemos invulnerabilidad, prometemos medir el ataque.",
-    "[CARLOS] Problema: banda 2,4 GHz saturada. Un canal fijo + jammer simple = enlace muerto. Pregunta retorica: cuanta energia necesita un atacante que conoce el canal? Casi ninguna.",
-    "[NICOLAS] Fundamento FHSS: secuencia compartida, salto decenas de veces/s. Ganancia de procesamiento Gp = 10log10(M): con 64 canales serian ~18 dB. En la practica: LFSR de 16 bits, M=20 canales de 0 a 124 y salto cada 250 ms.",
-    "[NICOLAS] Arquitectura: TX y RX de defensa (DevKit V1, PA_LOW) y atacante (S3, PA_MAX). Roles separados a proposito: el atacante es el banco de pruebas, no parte del enlace util.",
-    "[CARLOS] Hardware real: nRF estandar antena PCB (sin PA+LNA), 3V3 siempre, desacople 2x10uF + 100nF junto al modulo: sin eso el nRF se cae en cada TX (brownout). SPI del S3 fuera de los pines 10-11 porque ahi vive el display.",
-    "[NICOLAS] Protocolo: trama con SYNC_ID, SEQ_NUM, HOP_IDX, payload (texto o PRBS) y FEC/CRC. LFSR de 16 bits con semilla compartida; M y T_hop configurables por web. El nRF no cifra: AES es la capa siguiente.",
-    "[CARLOS] Atacante, 8 modos: 0 apagado, 1 portadora, 2 suplantacion (display S), 3 Multi secuencial 1..76, 4 bloqueo del canal elegido, 5 persecucion, 6 dibujo en el espectro, 7 secuestro de baliza. Detector intercalado en los modos 1-5 y 7. Se cambia con B1, teclas 0-7 o la GUI web. Enseñar los displays.",
-    "[NICOLAS] Defensa: TX/RX enlazados en canal 76 a 250 kbps, FHSS compartido con rendezvous y baliza. Estadisticas de enlace en vivo (tx/rx/lost, errores PRBS) en dashboard web. Siguiente capa AES.",
-    "[NICOLAS] Medicion: 4 escenarios A-D, metrica PDR = recibidos/esperados. Objetivo del pre-informe: 2000 paquetes por escenario a 2 m. El hueco en la secuencia es la evidencia.",
-    "[AMBOS/DEMO] Guion demo: A base sin atacante -> modo 4 bloqueo 76 (display 76) -> modo 1 barrido -> modo 2 suplantacion y discusion AES.",
-    "[CARLOS] Riesgos: inhibir 2,4 GHz esta regulado; demo corta en recinto cerrado. Colateral declarado: se solapa WiFi a proposito. Limite: sincronia por reloj del ESP32, no radio militar.",
-    "[NICOLAS] Cierre: atacante hecho y probado; defensa con FHSS y diagnostico implementados, AES y datos por escenario en curso. Conclusion: FHSS no da invulnerabilidad, da costo y evidencia. Gracias, preguntas.",
-]
-for i, nota in enumerate(NOTAS):
-    ns = list(prs.slides)[i].notes_slide
-    ns.placeholders[1].text = nota
-
+# El guion de exposicion va APARTE (docs/guion-exposicion.md), no embebido
+# como notas en el PPTX.
 prs.save(OUT)
 print("OK", OUT, OUT.stat().st_size, "bytes,", len(prs.slides.__iter__.__self__._sldIdLst), "slides")
