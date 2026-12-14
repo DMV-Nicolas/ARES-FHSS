@@ -287,7 +287,7 @@ table(s, 0.55, 1.6, 12.2, [
     ["3 · Multi", "Portadora secuencial 1→76, 150 ms por canal", "nº de canal"],
     ["4 · Bloqueo de canal", "Portadora fija en el canal elegido por GUI (defecto 76)", "canal bloqueado"],
     ["5 · Persecución", "Sincroniza con su salto y pone portadora en su canal (250 ms)", "canal actual"],
-    ["6 · Dibujo", "Pinta un conejo en el espectro: canales 20-35, 25 ms/píxel", "—"],
+    ["6 · Dibujo", "Pinta la foto del conejo en el espectro: canales 0-99, 8 ms/píxel", "—"],
     ["7 · Secuestro", "Balizas S falsas (índice 0) + portadora en el 80: los arrastra y bloquea", "80"],
 ], col_w=[3.2, 6.6, 2.4], row_h=0.46, size=14)
 box_text(s, 0.55, 5.92, 6.0, 1.45, "Selección de modo + detector",
