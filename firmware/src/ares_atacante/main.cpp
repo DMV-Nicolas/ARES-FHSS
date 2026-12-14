@@ -220,9 +220,16 @@ static bool detector_rebanada() {
       ultimoReportado = 255;
       if (permIdx >= 76) {  // fin de pasada: emitir la fila de espectro y mezclar otra vez
         if (specListo) {
+          // atk = canal donde el firmware tiene la portadora activa en esta
+          // pasada (estado real de emision, no medicion RPD: la radio no
+          // puede escucharse a si misma mientras transmite)
+          uint8_t atk = 0;
+          if (modo == M_BLOQUEO) atk = canalBloqueo;
+          else if (modo == M_PORTADORA || modo == M_CANALES) atk = canalActual == 255 ? 0 : canalActual;
+          else if (modo == M_SECUESTRO) atk = hop_table[0];
           Serial.print("[SPEC] row=");
           for (uint8_t b = 0; b < 10; b++) Serial.printf("%02X", specBits[b]);
-          Serial.println();
+          Serial.printf(" atk=%u\n", atk);
           memset(specBits, 0, sizeof(specBits));
         }
         specListo = true;
