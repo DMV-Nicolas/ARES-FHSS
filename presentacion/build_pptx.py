@@ -228,7 +228,7 @@ sp = s.shapes.add_shape(MSO_SHAPE.LEFT_ARROW, Inches(5.9), Inches(4.35), Inches(
 sp.fill.solid(); sp.fill.fore_color.rgb = RED; sp.line.fill.background(); sp.shadow.inherit = False
 text(s, 5.5, 4.82, 3.2, 0.35, "ataque sobre el enlace", size=14, color=MUTED, align=PP_ALIGN.CENTER)
 box_text(s, 9.45, 2.1, 3.35, 1.9, "Atacante",
-         "ESP32-S3 N16R8\nnRF24L01+ · PA_MAX\nPortadora · Suplantación · Multi · Secuestro",
+         "ESP32-S3 N16R8\nnRF24L01+ · PA_MAX\nBarrido · Suplantación · Multi · Secuestro",
          title_color=RED)
 text(s, 9.45, 4.15, 3.35, 0.6, "⚡ ruido que persigue el salto", size=16, bold=True, color=RED)
 bullets(s, 0.55, 5.35, 12.2, 1.5, [
@@ -283,9 +283,9 @@ header(s, 7, "Firmware del atacante", "Ocho modos, dos displays que los cuentan"
 table(s, 0.55, 1.6, 12.2, [
     ["Modo (tecla/serial)", "Qué hace", "Display"],
     ["0 · Apagado", "Radio en powerDown: línea base para medir", "—"],
-    ["1 · Portadora", "Barrido 0-76 cada 2 ms con PA_MAX", "P"],
+    ["1 · Barrido", "Barrido del rango cada 2 ms con PA_MAX", "b"],
     ["2 · Suplantación", "Tramas M válidas «conejo» cada 20 ms siguiendo su salto (NODO1)", "S"],
-    ["3 · Multi", "Portadora secuencial 1→76, 150 ms por canal", "nº de canal"],
+    ["3 · Multi", "Portadora secuencial por el rango (defecto 1→76), 150 ms por canal", "nº de canal"],
     ["4 · Bloqueo de canal", "Portadora fija en el canal elegido por GUI (defecto 76)", "canal bloqueado"],
     ["5 · Persecución", "Sincroniza con su salto y pone portadora en su canal (250 ms)", "canal actual"],
     ["6 · Dibujo", "Pinta la foto del conejo en el espectro: canales 0-99, 8 ms/píxel", "—"],
@@ -343,7 +343,7 @@ box_text(s, 8.35, 1.7, 4.45, 2.3, "Antes de la demo",
          "Defensa contando en el canal 76 (escenario A).\nAtacante a 1-2 m del RX.\nSerial confirmando el modo antes de atacar.",
          title_color=AMBER)
 box_text(s, 8.35, 4.2, 4.45, 2.0, "Verificación al vuelo",
-         "Serial del atacante: «[SUPLANT] inyecta en canal 76: transmitido», ~50/s.\nDisplay: S = suplantación · P = portadora · nº = canal.",
+         "Serial del atacante: «[SUPLANT] inyecta en canal 76: transmitido», ~50/s.\nDisplay: S = suplantación · b = barrido · nº = canal.",
          title_color=CYAN)
 
 # ---------------------------------------------------------------- 11 Riesgos
