@@ -79,10 +79,17 @@ figcaption { font-size: 20pt; color: var(--muted); text-align: center; }
   gap: 1.1cm;
   min-height: 0;
 }
-.col { display: flex; flex-direction: column; gap: 0.4cm; min-width: 0; }
+/* cada columna reparte sus secciones para llenar la misma altura */
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4cm;
+  min-width: 0;
+  justify-content: space-between;
+}
 
 h2 {
-  font-size: 34pt;
+  font-size: 30pt;
   color: #ffffff;
   background: var(--ink);
   padding: 0.26cm 0.5cm;
@@ -97,7 +104,7 @@ strong { color: var(--ink); }
 em { color: var(--red); font-style: normal; font-weight: bold; }
 .lead { font-size: 22pt; line-height: 1.26; }
 .pending { color: var(--muted); font-style: italic; }
-.refs li { font-size: 19pt; }
+.refs li { font-size: 16pt; }
 
 /* ---------- Ecuaciones ---------- */
 .eq {
@@ -158,50 +165,66 @@ caption {
   line-height: 1.2;
   word-wrap: break-word;
 }
-.frame .b { background: var(--ink); color: #ffffff; font-weight: bold; font-size: 19pt; }
-.frame td { font-size: 18pt; }
-.frame .fn { font-size: 12pt; color: var(--muted); }
-.results th { background: var(--ink); color: #ffffff; font-size: 20pt; }
-.results tr:nth-child(2) td, .results tr:nth-child(4) td { background: var(--panel); }
-.results th:nth-child(1), .results td:nth-child(1) { width: 34%; }
-.results th:nth-child(2), .results td:nth-child(2) { width: 20%; }
-.results th:nth-child(3), .results td:nth-child(3) { width: 20%; }
-.results th:nth-child(4), .results td:nth-child(4) { width: 26%; }
+/* trama de 27 bytes: 7 columnas compactas, payload destacado */
+.frame td { font-size: 13pt; padding: 0.14cm 0.08cm; }
+.frame .b { background: var(--ink); color: #ffffff; font-weight: bold; font-size: 12pt; padding: 0.1cm 0.08cm; }
+.frame .fn { font-size: 9.5pt; color: var(--muted); }
+.frame td:nth-child(6) { width: 22%; }
+.results th { background: var(--ink); color: #ffffff; }
+/* 6 escenarios: filas compactas para que la tabla no domine la columna */
+.results th, .results td { font-size: 17pt; padding: 0.12cm 0.15cm; }
+.results caption { font-size: 18pt; padding-bottom: 0.2cm; }
+.results tr:nth-child(2) td, .results tr:nth-child(4) td, .results tr:nth-child(6) td, .results tr:nth-child(8) td { background: var(--panel); }
+.results th:nth-child(1), .results td:nth-child(1) { width: 38%; }
+.results th:nth-child(2), .results td:nth-child(2) { width: 16%; }
+.results th:nth-child(3), .results td:nth-child(3) { width: 26%; }
+.results th:nth-child(4), .results td:nth-child(4) { width: 20%; }
+.footnote { font-size: 12pt; color: var(--muted); font-style: italic; margin-top: 0.15cm; }
 .nowrap { white-space: nowrap; }
 
-/* ---------- Placeholders ---------- */
-.ph {
-  border: 0.08cm dashed var(--muted);
-  border-radius: 0.2cm;
-  background: repeating-linear-gradient(45deg, #ffffff, #ffffff 0.6cm, var(--soft) 0.6cm, var(--soft) 1.2cm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: var(--muted);
-  font-size: 24pt;
-  font-weight: bold;
-}
-.ph::before { content: attr(data-label); padding: 0 1cm; }
+/* ---------- Fotos y gráficos (contenido real; los placeholders se retiraron) ---------- */
+/* fotos a ancho completo de columna: el dashboard debe leerse de cerca */
 .photo-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 0.5cm;
 }
-.photo-ph { height: 9.3cm; font-size: 19pt; }
-.chart-ph { height: 5.8cm; font-size: 19pt; }
-.qr-img { width: 4cm; height: 4cm; flex: none; }
+.photo-item { display: flex; flex-direction: column; gap: 0.15cm; }
+.photo-item img {
+  width: 100%;
+  height: 8.2cm;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  border-radius: 0.2cm;
+  border: 0.05cm solid var(--line);
+}
+.photo-item figcaption {
+  font-size: 14pt;
+  color: var(--muted);
+  text-align: center;
+}
+/* gráficos de resultados: SVG inline, uno por escenario */
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #ffffff;
+  border: 0.05cm solid var(--line);
+  border-radius: 0.2cm;
+}
+.chart text { font-family: Helvetica, Arial, "Liberation Sans", sans-serif; }
+.qr-img { width: 3.2cm; height: 3.2cm; flex: none; }
 .footer-row {
-  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 0.7cm;
 }
-.contact { font-size: 20pt; color: var(--muted); }
+.contact { font-size: 16pt; color: var(--muted); }
 
-/* ---------- Grid 2×2 de resultados ---------- */
+/* ---------- Grid de resultados (8 escenarios, 2 columnas) ---------- */
 .grid4 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.5cm;
+  gap: 0.4cm;
 }

@@ -26,3 +26,4 @@ Ninguna (no aplica multi-tenant, permisos/roles, offline/sync, multi-idioma/mone
 ## Convenciones
 - Código y comentarios en inglés; textos de UI en español; mensajes de la API en inglés.
 - En los nRF24L01+ clonados, EN_AA debe coincidir en ambos extremos (hallazgo de banco: un TX con Auto-ACK desactivado no es recibido por un receptor con EN_AA=1).
+- Cada cambio en el firmware (`communication-node/trx_node/`) se compila y sube a los 2 ESP32 conectados: `/dev/ttyUSB0` y `/dev/ttyUSB1` (FQBN `esp32:esp32:esp32`), con `arduino-cli compile` y `arduino-cli upload`.
