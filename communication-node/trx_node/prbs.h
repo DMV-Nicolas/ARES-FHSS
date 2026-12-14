@@ -45,4 +45,43 @@ uint16_t prbs_block_state(uint16_t seed, uint8_t index, uint16_t block_bits) {
     return state;
 }
 
+// Receiver-side decision (story #9, extracted for the native tests):
+// which stream position a received block must be compared against.
+// Unsynchronized or duplicate or wrap-carrying arrivals regenerate from
+// the seed (self-locating); a continuous arrival advances the last
+// block's state by delta blocks. delta*block_bits is exact BECAUSE
+// rx_state holds the state at the START of rx_block; the index-wrap
+// case is deliberately excluded: the stream wraps at bit 65535, not at
+// index 255, so crossing the index boundary incrementally would land
+// on the wrong stream position.
+uint16_t prbs_expected_block_state(uint16_t seed, uint8_t index,
+                                   uint16_t block_bits, uint8_t synced,
+                                   uint8_t rx_block, uint16_t rx_state) {
+    if (!synced || index == 0) {
+        return prbs_block_state(seed, index, block_bits);
+    }
+    uint8_t delta = (uint8_t)(index - rx_block);
+    bool continuous = delta >= 1 && delta <= 128 &&
+                      (uint16_t)rx_block + delta <= 255;
+    if (!continuous) {
+        return prbs_block_state(seed, index, block_bits);
+    }
+    uint16_t state = rx_state;
+    for (uint32_t i = 0; i < (uint32_t)delta * block_bits; i++) {
+        (void)prbs_next_bit(&state);
+    }
+    return state;
+}
+
+// How many blocks the air ate between the last processed block and this
+// one (uint8 subtraction is mod 256, so a wrap from 250 to 5 correctly
+// reports 10). index == 0 is a wrap or an emitter reset: never a loss.
+uint8_t prbs_lost_blocks(uint8_t rx_block, uint8_t index) {
+    uint8_t delta = (uint8_t)(index - rx_block);
+    if (delta > 1 && delta <= 128 && index != 0) {
+        return delta - 1;
+    }
+    return 0;
+}
+
 #endif  // TRX_NODE_PRBS_H

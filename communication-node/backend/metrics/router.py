@@ -60,4 +60,27 @@ def create_metrics_router(transact):
             raise HTTPException(status_code=502, detail=message)
         return {"status": "ok"}
 
+    @router.post("/api/reset")
+    async def reset_counters():
+        response_line = await transact(
+            {"t": "reset"}, expected_types=("ok", "error")
+        )
+        if response_line is None:
+            raise HTTPException(
+                status_code=504, detail="Module did not respond in time"
+            )
+        try:
+            reply = json.loads(response_line)
+        except ValueError:
+            raise HTTPException(
+                status_code=502, detail="Module sent an invalid response"
+            )
+        if reply.get("t") != "ok":
+            message = "Module rejected the reset"
+            module_detail = reply.get("detail")
+            if module_detail:
+                message += f": {module_detail}"
+            raise HTTPException(status_code=502, detail=message)
+        return {"status": "ok"}
+
     return router

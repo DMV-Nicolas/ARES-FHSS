@@ -131,6 +131,43 @@ def test_web_page_has_a_prbs_benchmark_toggle():
     assert "/api/prbs" in response.text
 
 
+def test_web_page_has_a_message_benchmark_toggle():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="bench-toggle"' in response.text
+    # la inundacion de mensajes reutiliza el endpoint de envio
+    assert 'id="bench-label"' in response.text
+    assert "/api/send" in response.text
+
+
+def test_web_page_config_modal_has_a_defaults_button():
+    client = TestClient(create_app(FakeSerialLink()))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert 'id="defaults-apply"' in response.text
+    # restaura la config de fabrica y limpia los contadores del modulo
+    assert "/api/reset" in response.text
+
+
+def test_bench_retry_heuristic_matches_the_firmware_rejections():
+    # la heuristica del benchmark decide reintentar segun substrings del
+    # detail del modulo: si el firmware cambia esos strings, el flood
+    # muere en el primer rechazo de timing sin que ningun test avise
+    firmware = open(
+        "../trx_node/trx_node.ino", encoding="utf-8"
+    ).read()
+    assert "already waiting for the rendezvous" in firmware
+    assert "still waiting for its hop" in firmware
+    web = open("web/index.html", encoding="utf-8").read()
+    assert 'detail.includes("rendezvous")' in web
+    assert 'detail.includes("hop")' in web
+
+
 def test_web_page_has_an_incoming_messages_list():
     client = TestClient(create_app(FakeSerialLink()))
 

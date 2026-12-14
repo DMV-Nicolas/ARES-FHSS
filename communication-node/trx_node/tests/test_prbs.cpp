@@ -87,6 +87,55 @@ static void test_prbs_block_state_matches_stream_positions() {
           "block 255 and block 0 must be different stream positions");
 }
 
+static void test_expected_block_state_matches_a_fresh_regeneration() {
+    // the receiver decision (story #9): a continuous arrival advanced by
+    // delta blocks MUST land exactly on the block's own stream position
+    // (this is the invariant the old extra 176-bit advance broke: the
+    // PRBS "BER" read ~50% instead of ~0)
+    uint16_t seed = 0xACE1;
+    for (uint8_t delta = 1; delta <= 5; delta++) {
+        uint8_t index = (uint8_t)(40 + delta);
+        uint16_t prev_state = prbs_block_state(seed, index - delta, 176);
+        CHECK(prbs_expected_block_state(seed, index, 176, 1,
+                                        (uint8_t)(index - delta), prev_state) ==
+                  prbs_block_state(seed, index, 176),
+              "incremental advance must match a fresh regeneration");
+    }
+}
+
+static void test_expected_block_state_regenerates_when_not_continuous() {
+    uint16_t seed = 0xACE1;
+    uint16_t arbitrary_state = 0x1234;
+    // unsynchronized receiver: regenerate from the seed
+    CHECK(prbs_expected_block_state(seed, 7, 176, 0, 3, arbitrary_state) ==
+              prbs_block_state(seed, 7, 176),
+          "unsynced arrival must regenerate from the seed");
+    // index 0 is always the start of the stream, synced or not
+    CHECK(prbs_expected_block_state(seed, 0, 176, 1, 200, arbitrary_state) ==
+              seed,
+          "block 0 must be the seed position");
+    // duplicate arrival (delta 0) is not continuous: regenerate
+    CHECK(prbs_expected_block_state(seed, 10, 176, 1, 10, arbitrary_state) ==
+              prbs_block_state(seed, 10, 176),
+          "a duplicate arrival must regenerate from the seed");
+    // index wrap: rx_block + delta crosses 255, the stream does not wrap
+    // at bit index*block_bits (it wraps at 65535), so regen is mandatory
+    CHECK(prbs_expected_block_state(seed, 5, 176, 1, 250, arbitrary_state) ==
+              prbs_block_state(seed, 5, 176),
+          "an arrival across the index wrap must regenerate from the seed");
+}
+
+static void test_lost_blocks_counts_the_air_gap() {
+    CHECK(prbs_lost_blocks(10, 11) == 0, "consecutive blocks lose none");
+    CHECK(prbs_lost_blocks(10, 13) == 2, "a gap of 2 loses 2 blocks");
+    CHECK(prbs_lost_blocks(250, 5) == 10,
+          "the wrap from 250 to 5 crosses 255 and 0: 10 lost blocks");
+    CHECK(prbs_lost_blocks(10, 0) == 0,
+          "block 0 is a wrap or a reset, never a loss");
+    CHECK(prbs_lost_blocks(10, 9) == 0,
+          "a backwards jump beyond 128 must not fake losses");
+}
+
 static void test_prbs_is_deterministic_per_seed() {
     uint16_t a = 0xACE1;
     uint16_t b = 0xACE1;
@@ -115,6 +164,9 @@ int main() {
     test_prbs_period_is_65535();
     test_prbs_fill_matches_the_stream_and_keeps_caller_state();
     test_prbs_block_state_matches_stream_positions();
+    test_expected_block_state_matches_a_fresh_regeneration();
+    test_expected_block_state_regenerates_when_not_continuous();
+    test_lost_blocks_counts_the_air_gap();
     test_prbs_is_deterministic_per_seed();
     test_distinct_seeds_produce_distinct_streams();
 

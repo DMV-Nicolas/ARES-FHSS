@@ -22,15 +22,16 @@
  *        {"t":"fhss","seed":1234,"m":20,"thop":250}   <- apply new values
  *        {"t":"prbs","on":1}                          <- benchmark PRBS on/off
  *        {"t":"stats"}                                <- report link counters
+ *        {"t":"reset"}                                <- zero link counters + PRBS sync
  *   Out: {"t":"ok","id":N}  |  {"t":"error","detail":"...","id":N}
  *        (every reply echoes the command's transaction id when present)
  *        {"t":"rx","seq":7,"text":"hola"}   <- unsolicited, on each radio frame
- *        {"t":"stats","tx":12,"rx":10,"lost":2,"fix":0,"bits":168,
- *         "bad":0,"pbits":176,"perr":0,"plost":0}   <- unsolicited, after tx/rx
+ *        {"t":"stats","tx":12,"rx":10,"lost":2,"raw":4,"sync":4,"fix":0,
+ *         "bits":168,"bad":0,"pbits":176,"perr":0,"plost":0,"prbs":0}
+ *                                              <- unsolicited, after tx/rx
  *        {"t":"hop","ch":76}                <- unsolicited, on each channel change
  *        {"t":"config","ch":76,"pa":"max","dr":"250k","id":N}  <- current values
  *        {"t":"fhss","seed":1,"m":20,"thop":250,"mode":"off","id":N}
- *        {"t":"stats",...}  <- reply to {"t":"stats"}
  *        {"t":"stats",...}  <- reply to {"t":"stats"}
  *
  * FHSS (stories #4/#5): both nodes share seed, M and T_hop. A 16-bit
@@ -155,18 +156,24 @@ void debug_event(const char* event, int index) {
     Serial.println("}");
 }
 
-// Link counters (story #7), since boot, not persisted. "lost" is what
-// counter echoes reported as sent-but-not-received by the peer. Story
-// #8 adds the BER inputs: "fix" = bits corrected by the FEC, "bits" =
+// Link counters (story #7), since boot, not persisted. "lost" is the
+// delta-accounted sum of sent-but-not-received frames per echo window
+// (single-sided resets and peer reboots no longer skew it). Story #8
+// adds the BER inputs: "fix" = bits corrected by the FEC, "bits" =
 // codeword bits of recovered frames, "bad" = unrecoverable frames.
+// With native CRC off, "raw" counts every frame the chip hands up
+// (noise included) and "sync" those passing the version/SYNC header:
+// raw - sync = pure noise hits, sync - rx = corrupted protocol frames.
 uint32_t stat_tx = 0;
 uint32_t stat_rx = 0;
 uint32_t stat_lost = 0;
 uint32_t stat_fix = 0;
 uint32_t stat_bits = 0;
 uint32_t stat_bad = 0;
+uint32_t stat_raw = 0;
+uint32_t stat_sync = 0;
+uint32_t stat_tx_at_last_echo = 0;
 uint32_t peer_rx_at_last_echo = 0;
-uint32_t peer_rx_offset = 0;  // conteo virtual acumulado tras reinicios
 
 // PRBS benchmark (story #9). pbits/perr measure the raw channel BER
 // (no FEC on 'P' frames); plost counts blocks whose index jumped.
@@ -183,6 +190,8 @@ uint32_t stat_perr = 0;
 uint32_t stat_plost = 0;
 unsigned long next_prbs_at = 0;
 unsigned long last_prbs_stats_at = 0;
+unsigned long last_tx_stats_at = 0;  // post-transmit stats throttle
+unsigned long last_rx_stats_at = 0;  // per-delivered-frame stats throttle
 
 // Current radio config: what GET config reports. The radio itself is
 // reconfigured in place; these are only for the report.
@@ -202,9 +211,15 @@ int fhss_thop_ms = 250;
 const uint16_t LFSR_MASK = 0xB400;  // x^16+x^14+x^13+x^11+1, maximal
 const uint8_t SCAN_SUBSLOTS = 4;    // 2*T_hop dwell split in sub-slots
 const uint8_t HOP_SYNC_EVERY = 8;   // boundary beacon every N hops
-// Estimated airtime + turnaround of one 27-byte frame at 250 kbps; the
-// drift correction subtracts it from every arrival time (tunable).
-const unsigned long TX_LATENCY_MS = 2;
+// Delay from the SENDER's hop boundary to the frame's arrival at the
+// peer, measured on the bench: tune_channel plus write setup plus
+// airtime (~1.1 ms at 250 kbps) is ~4 ms. The receiver anchors its
+// boundary at arrival - TX_LATENCY_MS, so this value must be LARGER
+// than the real delay: too small and the receiver tunes after the
+// sender's frame is already flying (the phase equilibrium sits exactly
+// on the margin and every hop becomes a race, measured as ~35% PDR);
+// too large only wastes a few ms of margin.
+const unsigned long TX_LATENCY_MS = 6;
 
 bool fhss_on = false;
 bool locked = false;
@@ -248,6 +263,10 @@ bool is_stats_command(const String& line) {
 
 bool is_prbs_command(const String& line) {
     return line.indexOf("\"t\":\"prbs\"") >= 0;
+}
+
+bool is_reset_command(const String& line) {
+    return line.indexOf("\"t\":\"reset\"") >= 0;
 }
 
 // Minimal extraction of the "text":"..." value. The walking skeleton
@@ -378,7 +397,14 @@ void deliver_message(const uint8_t* frame) {
     if (!fhss_on || locked) {
         send_counters();
     }
-    print_stats(0);
+    // stats for the dashboard, throttled to ~2 Hz: each line is ~180
+    // bytes (~15 ms of blocking serial) and printing one per frame
+    // starves the radio poll and silently drops RX FIFO frames
+    unsigned long now = millis();
+    if (now - last_rx_stats_at >= 500) {
+        last_rx_stats_at = now;
+        print_stats(0);
+    }
 }
 
 void print_stats(unsigned int id) {
@@ -388,6 +414,10 @@ void print_stats(unsigned int id) {
     Serial.print(stat_rx);
     Serial.print(",\"lost\":");
     Serial.print(stat_lost);
+    Serial.print(",\"raw\":");
+    Serial.print(stat_raw);
+    Serial.print(",\"sync\":");
+    Serial.print(stat_sync);
     Serial.print(",\"fix\":");
     Serial.print(stat_fix);
     Serial.print(",\"bits\":");
@@ -400,6 +430,10 @@ void print_stats(unsigned int id) {
     Serial.print(stat_perr);
     Serial.print(",\"plost\":");
     Serial.print(stat_plost);
+    // estado real del benchmark PRBS: la UI lo usa para sincronizar el
+    // toggle (una recarga de pagina no detiene al modulo)
+    Serial.print(",\"prbs\":");
+    Serial.print(prbs_on ? 1 : 0);
     if (id > 0) {
         // eco del id en la respuesta al comando {"t":"stats"}
         Serial.print(",\"id\":");
@@ -422,32 +456,31 @@ void send_counters() {
     frame[7] = (stat_rx >> 16) & 0xFF;
     frame[8] = (stat_rx >> 24) & 0xFF;
     // CRC del contador: un eco corrupto no debe corromper la medicion
-    // de perdidos (el offset virtual nunca decreceria)
+    // de perdidos (la ventana delta del emisor quedaria ancha de mas)
     frame[26] = crc8(&frame[5], 4);
     radio.stopListening();
     radio.write(frame, FRAME_SIZE);
     radio.startListening();
 }
 
-// Recibe una trama 'C' del par y recalcula los perdidos propios por
-// conteo absoluto (ver encabezado).
+// Recibe una trama 'C' del par y acumula los perdidos de la ventana
+// delta-based: sent_since_last_echo menos received_since_last_echo.
+// Un eco perdido solo ensancha la ventana (peer_rx es absoluto); un
+// reinicio del par produce un delta envuelto que el clamp trata como
+// cero; y un reset unilateral ya no oculta ni fabrica perdidos.
 void update_loss_from_echo(const uint8_t* frame) {
     if (frame[4] != 4 || crc8(&frame[5], 4) != frame[26]) {
         return;  // eco corrupto: se ignora, no ensucia la medicion
     }
     uint32_t peer_rx = (uint32_t)frame[5] | ((uint32_t)frame[6] << 8) |
                        ((uint32_t)frame[7] << 16) | ((uint32_t)frame[8] << 24);
-    if (peer_rx < peer_rx_at_last_echo) {
-        // el par se reinicio: su conteo arranca de cero, el virtual
-        // sigue de donde quedo para no culparnos de lo anterior
-        peer_rx_offset += peer_rx_at_last_echo;
-    }
+    uint32_t sent_delta = stat_tx - stat_tx_at_last_echo;
+    // unsigned wrap on purpose: a peer reboot goes "backwards" and the
+    // clamp below reads that window as zero lost
+    uint32_t recvd_delta = peer_rx - peer_rx_at_last_echo;
+    stat_lost += (sent_delta > recvd_delta) ? (sent_delta - recvd_delta) : 0;
+    stat_tx_at_last_echo = stat_tx;
     peer_rx_at_last_echo = peer_rx;
-    uint32_t peer_rx_effective = peer_rx + peer_rx_offset;
-    // entregadas = lo que el par reporta recibir; perdidas = enviadas
-    // menos entregadas. Se recalcula entero en cada eco: las tramas en
-    // vuelo se reconcilian solas con el proximo eco.
-    stat_lost = (peer_rx_effective < stat_tx) ? (stat_tx - peer_rx_effective) : 0;
 }
 
 void receive() {
@@ -457,12 +490,14 @@ void receive() {
 
     uint8_t frame[FRAME_SIZE];
     radio.read(frame, FRAME_SIZE);
+    stat_raw++;  // CRC nativo apagado: el chip entrega ruido tambien
 
     // trama invalida (version o SYNC_ID equivocado): no se muestra;
-    // aqui no hay CRC/FEC todavia (backlog #8), solo se descarta
+    // aca se distingue el ruido puro (raw) de las tramas del protocolo
     if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) {
         return;
     }
+    stat_sync++;
     if (frame[3] == 'C') {
         update_loss_from_echo(frame);
         return;
@@ -525,9 +560,7 @@ int dr_to_rate(const String& name) {
 // tests can pin the self-locating invariant.
 uint16_t prbs_block_state(uint8_t index) {
     return prbs_block_state((uint16_t)fhss_seed, index, PRBS_PAYLOAD * 8);
-}
-
-uint32_t count_bit_errors(const uint8_t* expected, const uint8_t* received) {
+}uint32_t count_bit_errors(const uint8_t* expected, const uint8_t* received) {
     uint32_t errors = 0;
     for (int i = 0; i < PRBS_PAYLOAD; i++) {
         uint8_t diff = expected[i] ^ received[i];
@@ -564,33 +597,16 @@ void send_prbs() {
 
 // Compara un bloque 'P' recibido contra el stream regenerado y alimenta
 // el BER exacto del canal (sin FEC: los errores que ve son del aire).
+// The position decision lives in prbs.h (prbs_expected_block_state /
+// prbs_lost_blocks), covered by the native tests/test_prbs.cpp.
 void handle_prbs_frame(const uint8_t* frame) {
     if (frame[4] != PRBS_PAYLOAD) {
         return;
     }
     uint8_t index = frame[1];
-    uint16_t block_state;
-    if (index == 0) {
-        // bloque 0: siempre el inicio del stream (vuelta de ciclo o
-        // reinicio del emisor, da igual: los bits son los mismos)
-        block_state = (uint16_t)fhss_seed;
-    } else if (prbs_rx_synced) {
-        uint8_t delta = (uint8_t)(index - prbs_rx_block);
-        bool continuous = delta >= 1 && delta <= 128 &&
-                          (uint16_t)prbs_rx_block + delta <= 255;
-        if (continuous) {
-            // el stream no se corta: avanza incrementalmente desde el
-            // ultimo bloque en vez de regenerar desde la semilla
-            block_state = prbs_rx_state;
-            for (uint32_t i = 0; i < (uint32_t)delta * PRBS_PAYLOAD * 8; i++) {
-                (void)prbs_next_bit(&block_state);
-            }
-        } else {
-            block_state = prbs_block_state(index);
-        }
-    } else {
-        block_state = prbs_block_state(index);
-    }
+    uint16_t block_state = prbs_expected_block_state(
+        (uint16_t)fhss_seed, index, PRBS_PAYLOAD * 8, prbs_rx_synced,
+        prbs_rx_block, prbs_rx_state);
 
     uint8_t expected[PRBS_PAYLOAD];
     prbs_fill(block_state, expected, PRBS_PAYLOAD);
@@ -614,21 +630,41 @@ void handle_prbs_frame(const uint8_t* frame) {
         }
     }
 
-    if (prbs_rx_synced) {
-        uint8_t delta = (uint8_t)(index - prbs_rx_block);
-        if (delta > 1 && delta <= 128 && index != 0) {
-            stat_plost += delta - 1;  // bloques perdidos en el aire
-        }
-        // index == 0: vuelta de ciclo o reinicio del emisor (y una
-        // perdida que cae en 0); ninguno cuenta perdidos falsos
+    // TEMPORARY bench debug (prbs mystery): 1 of every 20 compared
+    // frames, the received index + errors + first payload bytes
+    // (r = received, x = regenerated expectation)
+    static uint8_t dbg_skip = 0;
+    if (++dbg_skip >= 20) {
+        dbg_skip = 0;
+        Serial.print("{\"t\":\"dbgp\",\"i\":");
+        Serial.print(index);
+        Serial.print(",\"e\":");
+        Serial.print(errors);
+        Serial.print(",\"r\":[");
+        Serial.print(frame[5]);
+        Serial.print(",");
+        Serial.print(frame[6]);
+        Serial.print(",");
+        Serial.print(frame[7]);
+        Serial.print("],\"x\":[");
+        Serial.print(expected[0]);
+        Serial.print(",");
+        Serial.print(expected[1]);
+        Serial.print(",");
+        Serial.print(expected[2]);
+        Serial.println("]}");
     }
+
+    stat_plost += prbs_lost_blocks(prbs_rx_block, index);
+    // index == 0: vuelta de ciclo o reinicio del emisor (y una
+    // perdida que cae en 0); ninguno cuenta perdidos falsos
     prbs_rx_synced = true;
     prbs_rx_block = index;
-    // deja el estado incremental listo para el bloque siguiente
+    // the incremental state stays at the START of the block just
+    // processed: the delta of the next arrival does the stepping
+    // (the old extra 176-bit advance here ran the stream one whole
+    // block ahead per received block: the PRBS "BER" read ~50%)
     prbs_rx_state = block_state;
-    for (int i = 0; i < PRBS_PAYLOAD * 8; i++) {
-        (void)prbs_next_bit(&prbs_rx_state);
-    }
 
     stat_pbits += (uint32_t)PRBS_PAYLOAD * 8;
     stat_perr += errors;
@@ -660,6 +696,9 @@ void handle_prbs_command(const String& line) {
         prbs_rx_block = 0;
     }
     reply("{\"t\":\"ok\"}");
+    // post-change stats line: the UI syncs the toggle from the "prbs"
+    // field, so the last line must always reflect the new state
+    print_stats(0);
 }
 
 void handle_config(const String& line) {
@@ -754,7 +793,9 @@ void report_hop(uint8_t channel) {
 
 // 'S' frame: seq carries the sender's hop index; frame[4] is the kind:
 // 0 = boundary beacon (locked, at hop start), 1 = scanner beacon
-// (unlocked, mid-dwell), 2 = anchor reply (unlocked -> locked).
+// (unlocked, mid-dwell), 2 = anchor reply (unlocked -> locked),
+// 3 = beacon retry (jittered AFTER the boundary: it must NOT feed the
+// peer's drift correction, its arrival does not mark the boundary)
 void send_sync(int index, uint8_t kind) {
     uint8_t frame[FRAME_SIZE] = {0};
     frame[0] = PROTOCOL_VERSION;
@@ -838,7 +879,7 @@ void locked_tick() {
         // alineados emiten la baliza en el mismo instante y colisionan
         if (beacon_retry_pending && now >= beacon_retry_at) {
             beacon_retry_pending = false;
-            send_sync(hop_index, 0);
+            send_sync(hop_index, 3);  // retry: off-boundary on purpose
         }
         return;
     }
@@ -851,8 +892,10 @@ void locked_tick() {
     beacon_retry_pending = false;
     hop_index = (hop_index + 1) % hop_count;
     tune_channel(hop_table[hop_index]);
-    report_hop(hop_table[hop_index]);
     next_hop_at += fhss_thop_ms;
+    // transmit BEFORE reporting the hop: report_hop blocks ~2 ms on the
+    // serial and the blip must leave as close to the boundary as
+    // possible (the receiver's phase is anchored to the arrival)
     if (hop_index % HOP_SYNC_EVERY == 0) {
         send_sync(hop_index, 0);  // boundary beacon
         beacon_retry_pending = true;
@@ -861,11 +904,18 @@ void locked_tick() {
     if (has_outgoing_text) {
         has_outgoing_text = false;
         transmit(outgoing_text);  // tambien al inicio del salto
-        print_stats(0);
+        // dashboard stats: the sender's PDR feeds from this line ("lost"
+        // is recomputed from the peer's echo). Throttled to ~2 Hz: each
+        // line is ~180 bytes and the serial cannot carry more
+        if (now - last_tx_stats_at >= 500) {
+            last_tx_stats_at = now;
+            print_stats(0);
+        }
     }
     if (prbs_on) {
         send_prbs();  // un bloque por salto (story #9)
     }
+    report_hop(hop_table[hop_index]);
 }
 
 // Unlocked scan: dwell alternates between 2*T_hop and 1*T_hop per
@@ -914,9 +964,11 @@ void receive_fhss() {
     }
     uint8_t frame[FRAME_SIZE];
     radio.read(frame, FRAME_SIZE);
+    stat_raw++;  // CRC nativo apagado: el chip entrega ruido tambien
     if (frame[0] != PROTOCOL_VERSION || frame[2] != SYNC_ID) {
         return;
     }
+    stat_sync++;
     last_rx_at = millis();  // trama valida: el par esta vivo (watchdog)
     if (frame[3] == 'S') {
         int index = frame[1];
@@ -933,6 +985,13 @@ void receive_fhss() {
             hop_index = index % hop_count;
             tune_channel(hop_table[hop_index]);
             correct_drift(millis());
+        } else if (kind == 3) {
+            // beacon retry: arrives off-boundary BY DESIGN (anti-collision
+            // jitter), so it only recovers the index. Feeding its arrival
+            // to the drift correction kicks the equilibrium back into the
+            // timing race that measured ~35% PDR
+            hop_index = index % hop_count;
+            tune_channel(hop_table[hop_index]);
         }
         // kind == 1 (escaneo): indice sin significado, se ignora
         return;
@@ -970,6 +1029,9 @@ void fhss_set_mode(bool on) {
         scan_subslot = 0;
         scan_slot = random(SCAN_SUBSLOTS);
         scan_pass_slow = random(2);  // paridad inicial al azar: decorrela
+        // a stale retry would fire a spurious off-boundary beacon right
+        // after re-locking (the pending flag survives the watchdog path)
+        beacon_retry_pending = false;
         tune_channel(hop_table[0]);
         report_hop(hop_table[0]);
         subslot_end_at = millis() + scan_subslot_ms();
@@ -1074,6 +1136,10 @@ void setup() {
     radio.setDataRate(RF24_250KBPS);
     radio.setPALevel(RF24_PA_MAX);
     radio.setAutoAck(false);
+    // native CRC off on purpose: the SW CRC-8 in fec.h must be the only
+    // integrity check, so BER measurements are not filtered by the chip
+    // (both modules run this firmware, so both ends match)
+    radio.setCRCLength(RF24_CRC_DISABLED);
     radio.openWritingPipe(DIRECCION);
     radio.openReadingPipe(1, DIRECCION);
     radio.startListening();  // simetrico: escucha desde el arranque
@@ -1188,6 +1254,33 @@ void loop() {
     delay(2);
 }
 
+// {"t":"reset"}: zeroes every link/PRBS counter and the PRBS sync state
+// so a measurement session starts clean. The PRBS stream is
+// self-locating, so re-syncing after the wipe costs nothing (index 0 and
+// a fresh regen from the seed both work). Radio config is NOT touched.
+void reset_counters() {
+    stat_tx = 0;
+    stat_rx = 0;
+    stat_lost = 0;
+    stat_fix = 0;
+    stat_bits = 0;
+    stat_bad = 0;
+    stat_raw = 0;
+    stat_sync = 0;
+    stat_tx_at_last_echo = 0;
+    peer_rx_at_last_echo = 0;
+    stat_pbits = 0;
+    stat_perr = 0;
+    stat_plost = 0;
+    prbs_rx_synced = false;
+    prbs_rx_block = 0;
+    prbs_rx_state = (uint16_t)fhss_seed;
+    prbs_tx_block = 0;
+    prbs_tx_state = (uint16_t)fhss_seed;
+    reply("{\"t\":\"ok\"}");
+    print_stats(0);  // after the ok: it must not compete with the reply
+}
+
 void handle_line(const String& line) {
     command_id = (unsigned int)max(extract_int(line, "id"), 0);
     if (spec_on && !is_spec_command(line)) {
@@ -1239,7 +1332,13 @@ void handle_line(const String& line) {
         } else {
             reply("{\"t\":\"error\",\"detail\":\"radio.write failed\"}");
         }
-        print_stats(0);  // after the ok: it must not compete with the reply
+        // stats for the dashboard, throttled to ~2 Hz (see the note in
+        // deliver_message); after the ok so it cannot eat the reply
+        unsigned long now = millis();
+        if (now - last_tx_stats_at >= 500) {
+            last_tx_stats_at = now;
+            print_stats(0);
+        }
         return;
     }
 
@@ -1260,6 +1359,11 @@ void handle_line(const String& line) {
 
     if (is_prbs_command(line)) {
         handle_prbs_command(line);
+        return;
+    }
+
+    if (is_reset_command(line)) {
+        reset_counters();
         return;
     }
 
