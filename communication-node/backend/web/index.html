@@ -3,138 +3,780 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>trx_node</title>
+  <title>trx_node · consola FHSS</title>
   <style>
-    body { font-family: monospace; max-width: 32rem; margin: 3rem auto; }
-    input { width: 100%; padding: 0.5rem; font: inherit; }
-    button { margin-top: 0.75rem; padding: 0.5rem 1.25rem; font: inherit; }
-    #status { margin-top: 1rem; padding: 0.5rem; background: #f4f4f4; }
-    #spectrum { width: 100%; border: 1px solid #ccc; background: #0b1220; display: block; }
-    #spec-status { margin-left: 0.5rem; }
+    /* design tokens: un solo lugar para ajustar el look */
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c2331;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #9aa7b4;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --error: #f85149;
+      --warning: #d29922;
+      --radius: 10px;
+      --shadow: 0 1px 3px rgb(0 0 0 / 40%);
+      --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      --sidebar-w: 15rem;
+    }
+
+    * { box-sizing: border-box; }
+
+    /* display propio pisa hidden: forzar el ocultamiento por atributo */
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    /* ==== layout general: barra lateral + area de chat ==== */
+    .app-shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) 1fr;
+      height: 100vh;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      padding: 1.1rem 0.9rem;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: 0.02em;
+      font-family: var(--font-mono);
+    }
+    .brand p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .side-nav {
+      display: grid;
+      gap: 0.25rem;
+    }
+    .side-nav-item {
+      appearance: none;
+      border: none;
+      background: none;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      text-align: left;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .side-nav-item:hover { background: var(--surface-2); color: var(--text); }
+    .side-nav-item.is-active { background: var(--surface-2); color: var(--accent); }
+    .side-nav-item .icon {
+      flex: none;
+      width: 1.25rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+    }
+    .side-nav-item:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .side-actions {
+      display: grid;
+      gap: 0.3rem;
+      align-content: start;
+    }
+    .side-actions .group-label { margin: 0; }
+    .side-action {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.82rem;
+      text-align: left;
+      padding: 0.5rem 0.7rem;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .side-action:hover:not(:disabled) { background: #232c3d; }
+    .side-action:disabled { opacity: 0.55; cursor: not-allowed; }
+    .side-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .side-action.is-active {
+      border-color: var(--ok);
+      color: var(--ok);
+      background: rgb(63 185 80 / 12%);
+    }
+    .side-actions .hint { margin: 0; font-size: 0.72rem; }
+
+    .sidebar-footer {
+      margin-top: auto;
+      display: grid;
+      gap: 0.5rem;
+      font-size: 0.82rem;
+    }
+    .status {
+      padding: 0.45rem 0.7rem;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
+      min-height: 1.5rem;
+    }
+    .status.is-ok { border-left-color: var(--ok); }
+    .status.is-error { border-left-color: var(--error); }
+
+    .live-state {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background: var(--muted);
+      margin-right: 0.4rem;
+    }
+    .live-dot.is-ok { background: var(--ok); }
+
+    /* ==== area principal: strip de metricas + chat ==== */
+    .chat-main {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      padding: 1rem 1.25rem;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 1.1rem 1.25rem 1.25rem;
+    }
+    .card > h2, .card > .card-head h2 {
+      margin: 0 0 0.9rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .card > p.formula {
+      margin: 0 0 0.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    /* encabezado de card: titulo + contexto a la derecha */
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+    }
+    .card-head h2 { margin: 0; }
+    .card-head .hint { margin: 0; white-space: nowrap; }
+    .card-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-left: auto;
+    }
+
+    .chip {
+      display: inline-block;
+      padding: 0.1rem 0.55rem;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .group-label {
+      margin: 0.7rem 0 0.35rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    fieldset {
+      border: none;
+      margin: 0 0 1rem;
+      padding: 0;
+    }
+    fieldset:last-of-type { margin-bottom: 0; }
+    legend {
+      padding: 0;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.6rem;
+    }
+
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.25rem;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 0.5rem 0.6rem;
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    input[type="number"] { font-family: var(--font-mono); }
+    input:focus-visible, select:focus-visible, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .field { margin-bottom: 0.75rem; }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    .hint {
+      margin: 0.25rem 0 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .char-count {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .char-count.is-limit { color: var(--warning); }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 0.9rem;
+    }
+
+    .btn {
+      padding: 0.5rem 1.1rem;
+      font: inherit;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: #232c3d; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { padding: 0.3rem 0.7rem; font-size: 0.8rem; }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d1117;
+    }
+    .btn-primary:hover:not(:disabled) { background: #79b6ff; }
+
+    .btn-danger {
+      border-color: var(--error);
+      color: var(--error);
+      background: transparent;
+      font-weight: 500;
+    }
+    .btn-danger:hover:not(:disabled) { background: rgb(248 81 73 / 12%); }
+
+    .btn-toggle.is-active {
+      border-color: var(--ok);
+      color: var(--ok);
+      background: rgb(63 185 80 / 12%);
+    }
+
+    /* metrics: numero grande + etiqueta pequeña, cifras monoespaciadas */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+      gap: 0.6rem;
+    }
+    .metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.55rem 0.7rem;
+    }
+    .metric-label {
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .metric-value {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+      font-variant-numeric: tabular-nums;
+      margin-top: 0.15rem;
+    }
+
+    /* strip de metricas compacto: una sola linea de pildoras */
+    .metrics-strip {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.45rem 0.7rem;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .metric.featured {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.25rem 0.75rem;
+      display: grid;
+      gap: 0;
+      flex: none;
+    }
+    .metric.featured .metric-value {
+      font-size: 1.2rem;
+      color: var(--accent);
+      margin: 0;
+    }
+    .metrics-strip .metrics {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      gap: 0.35rem;
+      min-width: max-content;
+    }
+    .metrics-strip .metric {
+      min-width: 0;
+      padding: 0.2rem 0.55rem;
+      flex: none;
+    }
+    .metrics-strip .metric-label {
+      font-size: 0.6rem;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .metrics-strip .metric-value {
+      font-size: 0.9rem;
+      margin-top: 0;
+      white-space: nowrap;
+    }
+    @media (max-width: 72rem) {
+      /* en pantallas angostas la barra entera se desliza, sin partirse */
+      .metrics-strip { overflow-x: auto; scrollbar-width: thin; }
+    }
+
+    /* ==== chat estilo asistente ==== */
+    .chat-card {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0.9rem;
+    }
+    .chat-log {
+      list-style: none;
+      margin: 0;
+      padding: 0.25rem 0.1rem;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      scroll-behavior: smooth;
+    }
+    .chat-msg {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.4rem;
+      max-width: 78%;
+    }
+    .chat-msg.tx { align-self: flex-end; flex-direction: row-reverse; }
+    .chat-msg.rx { align-self: flex-start; }
+    .chat-msg .bubble {
+      padding: 0.45rem 0.85rem;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      overflow-wrap: anywhere;
+      font-size: 0.95rem;
+    }
+    .chat-msg.tx .bubble {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d1117;
+      border-bottom-right-radius: 4px;
+    }
+    .chat-msg.rx .bubble {
+      border-bottom-left-radius: 4px;
+    }
+    .chat-msg .time {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+      white-space: nowrap;
+      padding-bottom: 0.15rem;
+    }
+    .chat-empty {
+      margin: auto;
+      color: var(--muted);
+      font-style: italic;
+      text-align: center;
+      padding: 1rem;
+    }
+
+    /* composer: barra de entrada fija abajo, como un chatbot */
+    .composer {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.8rem;
+      margin-top: 0.5rem;
+    }
+    .composer input {
+      flex: 1;
+      min-width: 0;
+      border-radius: 999px;
+      padding: 0.6rem 1rem;
+    }
+    .composer .char-count { flex: none; }
+    .composer .btn { border-radius: 999px; flex: none; }
+
+    /* ==== modales ==== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgb(0 0 0 / 60%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 50;
+    }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 12px 40px rgb(0 0 0 / 55%);
+      width: 100%;
+      max-width: 34rem;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 1.2rem 1.4rem 1.4rem;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+    }
+    .modal-head h2 {
+      margin: 0;
+      font-size: 1rem;
+      letter-spacing: 0.02em;
+    }
+    .modal-close {
+      appearance: none;
+      border: none;
+      background: none;
+      color: var(--muted);
+      font-size: 1.3rem;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0.2rem 0.45rem;
+      border-radius: 6px;
+    }
+    .modal-close:hover { color: var(--text); background: var(--surface-2); }
+    .modal-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    /* ==== responsive: la sidebar pasa a cabecera horizontal ==== */
+    @media (max-width: 48rem) {
+      .app-shell {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+        height: auto;
+      }
+      body { min-height: 100vh; }
+      .sidebar {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.75rem;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding: 0.6rem 0.9rem;
+      }
+      .side-nav { grid-auto-flow: column; grid-auto-columns: max-content; }
+      .side-nav-item .icon { display: none; }
+      .sidebar-footer { margin-top: 0; margin-left: auto; display: none; }
+      .side-actions .group-label, .side-actions .hint { display: none; }
+      .sidebar .status-mobile { display: block; }
+      .chat-main { height: calc(100vh - 3.6rem); }
+      .chat-msg { max-width: 92%; }
+    }
+    .status-mobile { display: none; padding: 0.4rem 0.7rem; }
   </style>
 </head>
 <body>
-  <h1>Enviar mensaje</h1>
-  <input id="text" maxlength="11" placeholder="hasta 11 caracteres" autofocus>
-  <button id="send">Enviar</button>
-  <p id="status">listo</p>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>trx_node</h1>
+        <p>Consola FHSS</p>
+      </div>
 
-  <h2>Mensajes entrantes</h2>
-  <ul id="inbox"></ul>
+      <nav class="side-nav" aria-label="Secciones">
+        <button id="nav-comms" class="side-nav-item is-active" type="button">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#e6edf3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>Comunicar
+        </button>
+        <button id="nav-config" class="side-nav-item" type="button">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#e6edf3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>Configuración
+        </button>
+        <button id="nav-theory" class="side-nav-item" type="button">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#e6edf3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>Teoría
+        </button>
+      </nav>
 
-  <h2>Historial</h2>
-  <ul id="history-list"></ul>
-  <button id="history-clear">Limpiar historial</button>
+      <div class="side-actions">
+        <p class="group-label">Benchmark</p>
+        <button id="prbs-toggle" class="side-action" type="button" aria-pressed="false">
+          <span id="prbs-label">Iniciar benchmark PRBS</span>
+        </button>
+        <p class="hint">Un solo nodo transmite durante el benchmark (half duplex).</p>
+      </div>
 
-  <h2>Radio</h2>
-  <p>
-    <label>Canal <input id="radio-ch" type="number" min="0" max="125"></label>
-  </p>
-  <p>
-    <label>Potencia
-      <select id="radio-pa">
-        <option value="min">mínima</option>
-        <option value="low">baja</option>
-        <option value="high">alta</option>
-        <option value="max">máxima</option>
-      </select>
-    </label>
-  </p>
-  <p>
-    <label>Tasa de datos
-      <select id="radio-dr">
-        <option value="250k">250 kbps</option>
-        <option value="1m">1 Mbps</option>
-        <option value="2m">2 Mbps</option>
-      </select>
-    </label>
-  </p>
-  <button id="radio-apply">Aplicar</button>
+      <div class="sidebar-footer">
+        <div id="status" class="status" role="status" aria-live="polite">listo</div>
+        <p class="live-state" id="live-state"><span class="live-dot" id="live-dot"></span>conexión en vivo</p>
+      </div>
+    </aside>
 
-  <h2>FHSS</h2>
-  <p>
-    <label>Modo
-      <select id="fhss-mode">
-        <option value="off">canal fijo</option>
-        <option value="on">saltando</option>
-      </select>
-    </label>
-  </p>
-  <p>
-    <label>Semilla LFSR <input id="fhss-seed" type="number" min="1" max="65535"></label>
-  </p>
-  <p>
-    <label>Canales (M) <input id="fhss-m" type="number" min="2" max="125"></label>
-  </p>
-  <p>
-    <label>T_hop (ms) <input id="fhss-thop" type="number" min="20" max="10000"></label>
-  </p>
-  <button id="fhss-apply">Aplicar</button>
+    <main class="chat-main" id="panel-comms">
+      <!-- strip de metricas: el PDR es el numero que importa mirar -->
+      <section class="card metrics-strip" aria-labelledby="h-link">
+        <div class="metric featured">
+          <span class="metric-label">PDR · entregados</span>
+          <span class="metric-value" id="stats-pdr">—</span>
+        </div>
 
-  <h2>Enlace</h2>
-  <p>
-    Enviados: <span id="stats-tx">0</span> ·
-    Recibidos: <span id="stats-rx">0</span> ·
-    Perdidos: <span id="stats-lost">0</span> ·
-    PDR: <span id="stats-pdr">—</span>
-  </p>
-  <p>
-    BER (FEC): <span id="stats-ber">—</span> ·
-    BER (PRBS): <span id="stats-ber-prbs">—</span> ·
-    Irrecuperables: <span id="stats-bad">0</span>
-  </p>
-  <p>
-    Throughput: <span id="stats-throughput">0 B/s</span> ·
-    Canal de salto: <span id="hop-channel">—</span>
-  </p>
-  <button id="prbs-toggle">Iniciar benchmark PRBS</button>
+        <div class="metrics">
+          <span class="metric" title="Tráfico"><span class="metric-label">Enviados</span><span class="metric-value" id="stats-tx">0</span></span>
+          <span class="metric" title="Tráfico"><span class="metric-label">Recibidos</span><span class="metric-value" id="stats-rx">0</span></span>
+          <span class="metric" title="Tráfico"><span class="metric-label">Perdidos</span><span class="metric-value" id="stats-lost">0</span></span>
+          <span class="metric" title="Calidad"><span class="metric-label">BER (FEC)</span><span class="metric-value" id="stats-ber">—</span></span>
+          <span class="metric" title="Calidad"><span class="metric-label">BER (PRBS)</span><span class="metric-value" id="stats-ber-prbs">—</span></span>
+          <span class="metric" title="Calidad"><span class="metric-label">Irrecuperables</span><span class="metric-value" id="stats-bad">0</span></span>
+          <span class="metric" title="Canal"><span class="metric-label">Throughput</span><span class="metric-value" id="stats-throughput">0 B/s</span></span>
+          <span class="metric" title="Canal"><span class="metric-label">Canal de salto</span><span class="metric-value" id="hop-channel">—</span></span>
+        </div>
+      </section>
 
-  <h2>Espectro (waterfall)</h2>
-  <p>
-    <button id="spec-toggle">Iniciar espectro</button>
-    <span id="spec-status">apagado</span>
-  </p>
-  <canvas id="spectrum" width="512" height="240"></canvas>
+      <!-- chat: historial + entrantes en una sola conversación -->
+      <section class="card chat-card" aria-labelledby="h-inbox">
+        <div class="card-head">
+          <h2 id="h-inbox">Mensajes</h2>
+          <div class="card-head-actions">
+            <button id="history-clear" class="btn btn-danger btn-sm" type="button">Limpiar historial</button>
+          </div>
+        </div>
 
+        <ul id="history-list" class="chat-log" aria-live="polite"></ul>
 
-  <h2>Medición de alcance</h2>
-  <p>
-    <label>Distancia (m) <input id="range-dist" type="number" min="0" step="0.5" value="2"></label>
-    <button id="range-capture">Capturar muestra</button>
-    <button id="range-export">Exportar CSV</button>
-  </p>
-  <table id="range-table">
-    <thead>
-      <tr><th>Distancia (m)</th><th>PDR</th><th>BER PRBS</th><th>Hora</th></tr>
-    </thead>
-    <tbody></tbody>
-  </table>
-  <p>El nRF24L01+ no tiene RSSI numérico (solo RPD binario, señal &gt; -64 dBm):
-     el alcance se mide por PDR y BER contra la distancia.</p>
-  <h2>Teoría</h2>
-  <p>Shannon-Hartley: C = B · log₂(1 + SNR)</p>
-  <p>
-    <label>B (Hz) <input id="th-sh-b" type="number" value="250000"></label>
-    <label>SNR (dB) <input id="th-sh-snr" type="number" value="10"></label>
-    → <span id="th-sh-out">—</span>
-  </p>
-  <p>Ganancia de procesamiento: Gp = 10·log₁₀(M)</p>
-  <p>
-    <label>M <input id="th-gp-m" type="number" value="20" min="2"></label>
-    → <span id="th-gp-out">—</span>
-  </p>
-  <p>Probabilidad de colisión: P_col = 1/M</p>
-  <p>
-    <label>M <input id="th-pc-m" type="number" value="20" min="2"></label>
-    → <span id="th-pc-out">—</span>
-  </p>
+        <form id="send-form" class="composer">
+          <input id="text" maxlength="11" placeholder="Escribí un mensaje (hasta 11 caracteres)" autocomplete="off" autofocus>
+          <span class="char-count" id="char-count">0/11</span>
+          <button id="send" class="btn btn-primary" type="submit">Enviar</button>
+        </form>
+      </section>
+
+      <!-- feed en vivo crudo: oculto, queda para lectores de pantalla y debug -->
+      <ul id="inbox" class="feed" hidden></ul>
+    </main>
+  </div>
+
+  <!-- modal: configuración -->
+  <div class="modal-overlay" id="modal-config" role="dialog" aria-modal="true" aria-labelledby="h-config" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="h-config">Configuración</h2>
+        <button class="modal-close" data-close="modal-config" type="button" aria-label="Cerrar configuración">✕</button>
+      </div>
+
+      <section class="card" aria-labelledby="h-radio">
+        <h2 id="h-radio">Radio</h2>
+        <fieldset>
+          <legend>Configuración del módulo</legend>
+          <div class="field-row">
+            <div class="field">
+              <label for="radio-ch">Canal</label>
+              <input id="radio-ch" type="number" min="0" max="125">
+            </div>
+            <div class="field">
+              <label for="radio-dr">Tasa de datos</label>
+              <select id="radio-dr">
+                <option value="250k">250 kbps</option>
+                <option value="1m">1 Mbps</option>
+                <option value="2m">2 Mbps</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="radio-pa">Potencia</label>
+            <select id="radio-pa">
+              <option value="min">mínima</option>
+              <option value="low">baja</option>
+              <option value="high">alta</option>
+              <option value="max">máxima</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="radio-apply" class="btn" type="button">Aplicar</button>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="card" aria-labelledby="h-fhss">
+        <h2 id="h-fhss">FHSS</h2>
+        <fieldset>
+          <legend>Patrón de salto</legend>
+          <div class="field">
+            <label for="fhss-mode">Modo</label>
+            <select id="fhss-mode">
+              <option value="off">canal fijo</option>
+              <option value="on">saltando</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="fhss-seed">Semilla LFSR</label>
+              <input id="fhss-seed" type="number" min="1" max="65535">
+            </div>
+            <div class="field">
+              <label for="fhss-m">Canales (M)</label>
+              <input id="fhss-m" type="number" min="2" max="125">
+            </div>
+          </div>
+          <div class="field">
+            <label for="fhss-thop">T_hop (ms)</label>
+            <input id="fhss-thop" type="number" min="20" max="10000" step="10">
+          </div>
+          <div class="actions">
+            <button id="fhss-apply" class="btn" type="button">Aplicar</button>
+          </div>
+        </fieldset>
+      </section>
+    </div>
+  </div>
+
+  <!-- modal: teoria -->
+  <div class="modal-overlay" id="modal-theory" role="dialog" aria-modal="true" aria-labelledby="h-theory" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="h-theory">Teoría</h2>
+        <button class="modal-close" data-close="modal-theory" type="button" aria-label="Cerrar teoría">✕</button>
+      </div>
+
+      <section class="card" aria-labelledby="h-sh">
+        <h2 id="h-sh">Shannon-Hartley</h2>
+        <p class="formula">C = B · log₂(1 + SNR)</p>
+        <div class="field-row">
+          <div class="field">
+            <label for="th-sh-b">B (Hz)</label>
+            <input id="th-sh-b" type="number" value="250000">
+          </div>
+          <div class="field">
+            <label for="th-sh-snr">SNR (dB)</label>
+            <input id="th-sh-snr" type="number" value="10">
+          </div>
+        </div>
+        <p class="formula">→ <span id="th-sh-out">—</span></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-gp">
+        <h2 id="h-gp">Ganancia de procesamiento</h2>
+        <p class="formula">Gp = 10·log₁₀(M)</p>
+        <div class="field">
+          <label for="th-gp-m">M</label>
+          <input id="th-gp-m" type="number" value="20" min="2">
+        </div>
+        <p class="formula">→ <span id="th-gp-out">—</span></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-pc">
+        <h2 id="h-pc">Probabilidad de colisión</h2>
+        <p class="formula">P_col = 1/M</p>
+        <div class="field">
+          <label for="th-pc-m">M</label>
+          <input id="th-pc-m" type="number" value="20" min="2">
+        </div>
+        <p class="formula">→ <span id="th-pc-out">—</span></p>
+      </section>
+    </div>
+  </div>
 
   <script>
     const statusEl = document.getElementById("status");
-    const textEl = document.getElementById("text");
 
-    function show(message) {
+    function show(message, kind = "info") {
       statusEl.textContent = message;
+      statusEl.classList.remove("is-ok", "is-error");
+      if (kind === "ok") statusEl.classList.add("is-ok");
+      if (kind === "error") statusEl.classList.add("is-error");
     }
 
     // los 422 de validacion llegan con detail como lista de objetos:
@@ -149,17 +791,79 @@
     function showError(prefix, response) {
       return response
         .json()
-        .then((error) => show(prefix + describeError(error.detail)))
+        .then((error) => show(prefix + describeError(error.detail), "error"))
         .catch(() =>
           // body no-JSON (ej. 500 sin manejar): al menos decir que codigo fue
-          show(`${prefix}HTTP ${response.status} (respuesta no-JSON del backend)`)
+          show(`${prefix}HTTP ${response.status} (respuesta no-JSON del backend)`, "error")
         );
     }
 
-    document.getElementById("send").addEventListener("click", send);
-    textEl.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    // ==== modales: configuracion y teoria se abren desde la sidebar ====
+    const navCommsEl = document.getElementById("nav-comms");
+    const navConfigEl = document.getElementById("nav-config");
+    const navTheoryEl = document.getElementById("nav-theory");
+    const modals = {
+      "nav-config": "modal-config",
+      "nav-theory": "modal-theory",
+    };
+    let openModalId = null;
 
-    // configuracion de radio: al abrir, se muestra la vigente del modulo
+    function modalEl(id) {
+      return document.getElementById(id);
+    }
+
+    function openModal(modalId) {
+      for (const id of Object.values(modals)) {
+        modalEl(id).hidden = id !== modalId;
+      }
+      openModalId = modalId;
+      navConfigEl.classList.toggle("is-active", modalId === "modal-config");
+      navTheoryEl.classList.toggle("is-active", modalId === "modal-theory");
+      navCommsEl.classList.toggle("is-active", false);
+      // la config vigente del modulo puede haber cambiado: refrescar al abrir
+      if (modalId === "modal-config") {
+        loadRadioConfig();
+        loadFhssConfig();
+      }
+      const firstInput = modalEl(modalId).querySelector("input, select, button");
+      if (firstInput) firstInput.focus();
+    }
+
+    function closeModal() {
+      if (!openModalId) return;
+      modalEl(openModalId).hidden = true;
+      openModalId = null;
+      navConfigEl.classList.remove("is-active");
+      navTheoryEl.classList.remove("is-active");
+      navCommsEl.classList.add("is-active");
+    }
+
+    navCommsEl.addEventListener("click", closeModal);
+    for (const [navId, modalId] of Object.entries(modals)) {
+      document.getElementById(navId).addEventListener("click", () => openModal(modalId));
+    }
+    document.querySelectorAll(".modal-close").forEach((btn) => {
+      btn.addEventListener("click", closeModal);
+    });
+    // click en el fondo oscuro cierra; click dentro del modal no
+    for (const modalId of Object.values(modals)) {
+      modalEl(modalId).addEventListener("click", (e) => {
+        if (e.target === modalEl(modalId)) closeModal();
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeModal();
+    });
+
+    // ==== contador de caracteres: feedback inmediato del limite de la trama ====
+    const textEl = document.getElementById("text");
+    const charCountEl = document.getElementById("char-count");
+    textEl.addEventListener("input", () => {
+      charCountEl.textContent = `${textEl.value.length}/11`;
+      charCountEl.classList.toggle("is-limit", textEl.value.length >= 11);
+    });
+
+    // ==== configuracion de radio: se muestra la vigente del modulo ====
     const chEl = document.getElementById("radio-ch");
     const paEl = document.getElementById("radio-pa");
     const drEl = document.getElementById("radio-dr");
@@ -171,7 +875,7 @@
         paEl.value = config.pa;
         drEl.value = config.dr;
       } catch {
-        show("error: no se pudo leer la configuración del módulo");
+        show("error: no se pudo leer la configuración del módulo", "error");
       }
     }
 
@@ -188,19 +892,19 @@
           }),
         });
         if (response.ok) {
-          show("configuración aplicada");
+          show("configuración aplicada", "ok");
+          closeModal();
         } else {
           showError("error: ", response);
         }
       } catch {
-        show("error: no se pudo contactar al backend");
+        show("error: no se pudo contactar al backend", "error");
       }
     }
 
     document.getElementById("radio-apply").addEventListener("click", applyRadioConfig);
-    loadRadioConfig();
 
-    // configuracion FHSS: al abrir, se muestra la vigente del modulo
+    // ==== configuracion FHSS: se muestra la vigente del modulo ====
     const seedEl = document.getElementById("fhss-seed");
     const mEl = document.getElementById("fhss-m");
     const thopEl = document.getElementById("fhss-thop");
@@ -214,7 +918,7 @@
         thopEl.value = config.thop;
         modeEl.value = config.mode;
       } catch {
-        show("error: no se pudo leer la configuración FHSS del módulo");
+        show("error: no se pudo leer la configuración FHSS del módulo", "error");
       }
     }
 
@@ -232,20 +936,23 @@
           }),
         });
         if (response.ok) {
-          show("configuración FHSS aplicada");
+          show("configuración FHSS aplicada", "ok");
         } else {
           showError("error: ", response);
         }
       } catch {
-        show("error: no se pudo contactar al backend");
+        show("error: no se pudo contactar al backend", "error");
       }
     }
 
     document.getElementById("fhss-apply").addEventListener("click", applyFhssConfig);
-    loadFhssConfig();
+
+    const sendEl = document.getElementById("send");
 
     async function send() {
       show("enviando...");
+      sendEl.disabled = true;
+      sendEl.textContent = "Enviando…";
       try {
         const response = await fetch("/api/send", {
           method: "POST",
@@ -253,21 +960,34 @@
           body: JSON.stringify({ text: textEl.value }),
         });
         if (response.ok) {
-          show("enviado");
+          show("enviado", "ok");
           historyAdd(
             "→",
             textEl.value,
             new Date().toLocaleTimeString("es-AR", { hour12: false })
           );
+          textEl.value = "";
+          charCountEl.textContent = "0/11";
+          charCountEl.classList.remove("is-limit");
         } else {
           showError("error: ", response);
         }
       } catch {
-        show("error: no se pudo contactar al backend");
+        show("error: no se pudo contactar al backend", "error");
+      } finally {
+        sendEl.disabled = false;
+        sendEl.textContent = "Enviar";
+        textEl.focus();
       }
     }
 
-    // contadores de enlace: estado inicial del modulo y refresco en vivo
+    // submit del form: cubre el click del boton y Enter en el input
+    document.getElementById("send-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      send();
+    });
+
+    // ==== contadores de enlace: estado inicial y refresco en vivo ====
     const statsTxEl = document.getElementById("stats-tx");
     const statsRxEl = document.getElementById("stats-rx");
     const statsLostEl = document.getElementById("stats-lost");
@@ -298,19 +1018,61 @@
       try {
         const response = await fetch("/api/stats");
         if (!response.ok) {
-          show("error: no se pudo leer los contadores del módulo");
+          show("error: no se pudo leer los contadores del módulo", "error");
           return;
         }
         showStats(await response.json());
       } catch {
-        show("error: no se pudo contactar al backend");
+        show("error: no se pudo contactar al backend", "error");
       }
     }
     loadStats();
 
-    // estado en vivo difundido por el backend; si el socket muere, se
-    // avisa y se reconecta: un panel congelado parece vigente y miente
+    // ==== estado en vivo difundido por el backend ====
     const inboxEl = document.getElementById("inbox");
+    const liveDotEl = document.getElementById("live-dot");
+
+    // el feed crudo (oculto) va mas reciente primero y con tope de elementos
+    function feedPrepend(listEl, item, cap) {
+      const empty = listEl.querySelector(".feed-empty");
+      if (empty) empty.remove();
+      listEl.prepend(item);
+      while (listEl.children.length > cap) {
+        listEl.lastElementChild.remove();
+      }
+    }
+
+    // burbuja de chat: enviada a la derecha (tx), recibida a la izquierda (rx)
+    function feedItem(dir, text, time) {
+      const item = document.createElement("li");
+      const isRx = dir === "←";
+      item.className = `chat-msg ${isRx ? "rx" : "tx"}`;
+      const timeEl = document.createElement("span");
+      timeEl.className = "time";
+      timeEl.textContent = time;
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      const textEl2 = document.createElement("span");
+      textEl2.className = "text";
+      textEl2.textContent = text;
+      bubble.append(textEl2);
+      item.append(timeEl, bubble);
+      return item;
+    }
+
+    function chatScrollToEnd() {
+      const logEl = document.getElementById("history-list");
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setFeedEmpty(listEl, message) {
+      if (listEl.children.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "chat-empty";
+        empty.textContent = message;
+        listEl.appendChild(empty);
+      }
+    }
 
     function onLiveMessage(event) {
       let message;
@@ -328,13 +1090,8 @@
       if (message.t === "hop") {
         document.getElementById("hop-channel").textContent = message.ch ?? "—";
       }
-      if (message.t === "spec") {
-        drawSpecRow(message.row);
-      }
       if (message.t === "rx") {
-        const item = document.createElement("li");
-        item.textContent = `${message.received_at} · seq ${message.seq} · ${message.text}`;
-        inboxEl.appendChild(item);
+        feedPrepend(inboxEl, feedItem("←", message.text, message.received_at), 50);
         historyAdd("←", message.text, message.received_at);
         throughputBytes += textEncoder.encode(message.text || "").length;
       }
@@ -343,72 +1100,16 @@
     function connectWs() {
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+      ws.onopen = () => {
+        liveDotEl.classList.add("is-ok");
+      };
       ws.onmessage = onLiveMessage;
       ws.onclose = () => {
-        show("conexión en vivo perdida; reconectando...");
+        liveDotEl.classList.remove("is-ok");
+        show("conexión en vivo perdida; reconectando...", "error");
         setTimeout(connectWs, 2000);
       };
     }
-
-    // waterfall: cada fila son 100 canales en hex (13 bytes); se dibuja la
-    // energia como pixel y se desplaza hacia abajo, con color por antiguedad
-    const specCanvas = document.getElementById("spectrum");
-    const specCtx = specCanvas.getContext("2d");
-    const SPEC_ROWS = 60;
-    const specRows = [];
-    specCtx.fillStyle = "#0b1220";
-    specCtx.fillRect(0, 0, specCanvas.width, specCanvas.height);
-
-    function drawSpecRow(hex) {
-      if (!hex) return;
-      const bits = [];
-      for (let i = 0; i + 1 < hex.length; i += 2) {
-        const byte = parseInt(hex.slice(i, i + 2), 16);
-        for (let b = 7; b >= 0; b--) bits.push((byte >> b) & 1);
-      }
-      specRows.push(bits);
-      while (specRows.length > SPEC_ROWS) specRows.shift();
-      const W = specCanvas.width, H = specCanvas.height;
-      specCtx.fillStyle = "#0b1220";
-      specCtx.fillRect(0, 0, W, H);
-      const cw = W / bits.length, rh = H / SPEC_ROWS;
-      specRows.forEach((row, r) => {
-        const age = (r + 1) / specRows.length;
-        const y = H - (specRows.length - r) * rh;
-        row.forEach((on, c) => {
-          if (!on) return;
-          specCtx.fillStyle = `hsl(${190 + 80 * age}, 90%, ${30 + 35 * age}%)`;
-          specCtx.fillRect(c * cw, y, Math.ceil(cw), Math.ceil(rh));
-        });
-      });
-    }
-
-    document.getElementById("spec-toggle").addEventListener("click", async (event) => {
-      const button = event.currentTarget;
-      const on = button.dataset.on !== "1";
-      const statusEl = document.getElementById("spec-status");
-      try {
-        const response = await fetch("/api/spectrum", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ on }),
-        });
-        if (!response.ok) {
-          statusEl.textContent = `error HTTP ${response.status}`;
-          return;
-        }
-        button.dataset.on = on ? "1" : "0";
-        button.textContent = on ? "Detener espectro" : "Iniciar espectro";
-        statusEl.textContent = on ? "barriendo canales 0-99" : "apagado";
-        if (!on) {
-          specRows.length = 0;
-          specCtx.fillStyle = "#0b1220";
-          specCtx.fillRect(0, 0, specCanvas.width, specCanvas.height);
-        }
-      } catch {
-        statusEl.textContent = "sin conexión con el backend";
-      }
-    });
     connectWs();
 
     // throughput de recepcion: bytes reales en la ultima ventana (el
@@ -421,8 +1122,8 @@
       throughputBytes = 0;
     }, 1000);
 
-    // historial de enviados y recibidos (story #12): vive en el
-    // navegador y sobrevive la recarga con localStorage
+    // ==== historial = conversacion del chat (story #12): vive en el
+    // navegador y sobrevive la recarga con localStorage ====
     const HISTORY_KEY = "trx_history";
     const historyListEl = document.getElementById("history-list");
 
@@ -437,16 +1138,19 @@
     }
 
     function historyRender() {
+      historyListEl.replaceChildren();
       const entries = historyLoad();
-      historyListEl.innerHTML = "";
+      // cronologico ascendente: un chat se lee de arriba hacia abajo
       for (const entry of entries) {
-        const item = document.createElement("li");
-        item.textContent = `${entry.time} ${entry.dir} ${entry.text}`;
-        historyListEl.appendChild(item);
+        historyListEl.appendChild(feedItem(entry.dir, entry.text, entry.time));
       }
+      setFeedEmpty(historyListEl, "Sin mensajes todavía. Escribí algo abajo para empezar.");
+      chatScrollToEnd();
     }
 
     function historyAdd(dir, text, time) {
+      const empty = historyListEl.querySelector(".chat-empty");
+      if (empty) empty.remove();
       const entries = historyLoad();
       entries.push({ dir, text, time });
       while (entries.length > 200) {
@@ -458,65 +1162,21 @@
         // cuota llena o modo privado: el envio ya salio, no mentir con
         // un error que no lo es
       }
-      historyRender();
+      historyListEl.appendChild(feedItem(dir, text, time));
+      chatScrollToEnd();
     }
 
     document.getElementById("history-clear").addEventListener("click", () => {
+      // accion destructiva e irreversible: pedir confirmacion
+      if (!confirm("¿Borrar todo el historial? Esta acción no se puede deshacer.")) {
+        return;
+      }
       localStorage.removeItem(HISTORY_KEY);
       historyRender();
     });
     historyRender();
 
-    // medicion de alcance: el operador anota la distancia y se guarda el
-    // PDR/BER que el panel muestra en ese momento (localStorage + CSV)
-    const RANGE_KEY = "trx_range";
-    const rangeBody = document.querySelector("#range-table tbody");
-
-    function rangeLoad() {
-      try {
-        return JSON.parse(localStorage.getItem(RANGE_KEY)) || [];
-      } catch {
-        return [];
-      }
-    }
-
-    function rangeRender() {
-      rangeBody.innerHTML = "";
-      for (const sample of rangeLoad()) {
-        const row = document.createElement("tr");
-        for (const value of [sample.dist, sample.pdr, sample.ber, sample.at]) {
-          const cell = document.createElement("td");
-          cell.textContent = value;
-          row.appendChild(cell);
-        }
-        rangeBody.appendChild(row);
-      }
-    }
-
-    document.getElementById("range-capture").addEventListener("click", () => {
-      const dist = Number(document.getElementById("range-dist").value);
-      const samples = rangeLoad();
-      samples.push({
-        dist,
-        pdr: document.getElementById("stats-pdr").textContent,
-        ber: document.getElementById("stats-ber-prbs").textContent,
-        at: new Date().toLocaleTimeString(),
-      });
-      localStorage.setItem(RANGE_KEY, JSON.stringify(samples));
-      rangeRender();
-    });
-
-    document.getElementById("range-export").addEventListener("click", () => {
-      const rows = ["distancia_m,pdr,ber_prbs,hora"];
-      for (const s of rangeLoad()) rows.push(`${s.dist},${s.pdr},${s.ber},${s.at}`);
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
-      link.download = "alcance.csv";
-      link.click();
-    });
-    rangeRender();
-
-    // calculadoras de teoria (story #11)
+    // ==== calculadoras de teoria (story #11) ====
     function updateShannon() {
       const bandwidth = Number(document.getElementById("th-sh-b").value);
       const snrDb = Number(document.getElementById("th-sh-snr").value);
@@ -552,8 +1212,8 @@
     updateGp();
     updatePcol();
 
-    // benchmark PRBS: un solo nodo debe transmitir (half duplex); el
-    // estado solo cambia si el modulo confirmo, si no queda invertido
+    // ==== benchmark PRBS: un solo nodo debe transmitir (half duplex); el
+    // estado solo cambia si el modulo confirmo, si no queda invertido ====
     const prbsToggleEl = document.getElementById("prbs-toggle");
     let prbsOn = false;
     prbsToggleEl.addEventListener("click", async () => {
@@ -567,19 +1227,25 @@
         });
         if (response.ok) {
           prbsOn = next;
-          prbsToggleEl.textContent = prbsOn
+          document.getElementById("prbs-label").textContent = prbsOn
             ? "Detener benchmark PRBS"
             : "Iniciar benchmark PRBS";
-          show(prbsOn ? "benchmark PRBS activo" : "benchmark PRBS detenido");
+          prbsToggleEl.classList.toggle("is-active", prbsOn);
+          prbsToggleEl.setAttribute("aria-pressed", String(prbsOn));
+          show(prbsOn ? "benchmark PRBS activo" : "benchmark PRBS detenido", prbsOn ? "ok" : "info");
         } else {
           showError("error: ", response);
         }
       } catch {
-        show("error: no se pudo contactar al backend");
+        show("error: no se pudo contactar al backend", "error");
       } finally {
         prbsToggleEl.disabled = false;
       }
     });
+
+    // config vigente del modulo al abrir la pagina
+    loadRadioConfig();
+    loadFhssConfig();
   </script>
 </body>
 </html>
