@@ -18,6 +18,10 @@ El objetivo es comparar experimentalmente un enlace de **canal fijo** frente a u
 
 ```
 ARES-FHSS/
+├── communication-node/
+│   ├── backend/                                # Backend FastAPI + pyserial del transceptor
+│   ├── trx_node/trx_node.ino                   # Firmware ESP32 + nRF24L01+ (RF24)
+│   └── README.md                               # Instalación, API y nota de banco (EN_AA)
 ├── docs/
 │   ├── Pre-informe de Proyecto ... FHSS.md   # Planteamiento, marco teórico, metodología
 │   ├── recomendaciones_esenciales_fhss.md    # Lista de compras, puntos críticos de hardware
