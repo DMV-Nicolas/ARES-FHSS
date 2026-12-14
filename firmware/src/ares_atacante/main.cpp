@@ -33,9 +33,30 @@ static int16_t detFrameChannel = -1;     // ultimo canal con trama valida oida p
 static uint8_t detCanalEscucha = 1;      // canal de la rebanada de escucha en curso
 // Rango del detector (GUI/serial 'D<min>,<max>\n'): defecto 1..76.
 static uint8_t detMin = 1, detMax = 76;
+static uint8_t atkMin = 1, atkMax = 76;  // rango de ataque: barrido (1) y portadora de persecucion (5)
 static uint8_t detPerm[125];          // permutacion del rango, sin repetir
 static uint8_t detPermIdx = 125;     // fuerza la primera mezcla
 static uint32_t detRngState = 0;
+// Busqueda de persecucion con ventana adaptativa: amplia (detMin..detMax)
+// -> al ver energia se estrecha +-4 al canal -> sin decodificar en 6 s vuelve amplia
+static uint8_t busqMin = 1, busqMax = 76, busqPerm[125];
+static uint16_t busqIdx = 0;
+static bool busqEstrecha = false;
+static unsigned long busqDesde = 0;
+static void busqGenerar() {
+  uint8_t n = busqMax - busqMin + 1;
+  for (uint8_t i = 0; i < n; i++) busqPerm[i] = busqMin + i;
+  for (int i = (int)n - 1; i > 0; i--) {
+    detRngState ^= detRngState << 13;
+    detRngState ^= detRngState >> 17;
+    detRngState ^= detRngState << 5;
+    uint8_t j = detRngState % (i + 1);
+    uint8_t t = busqPerm[i];
+    busqPerm[i] = busqPerm[j];
+    busqPerm[j] = t;
+  }
+  busqIdx = 0;
+}
 
 // Trama 'M' v2 de la defensa (communication-node/trx_node/trx_node.ino +
 // fec.h): el conejo ahora se forja como una trama valida que el receptor
@@ -188,7 +209,7 @@ static void display_init() {
 static void portadora() {
   // Barrido por reloj: solo reconfigura al cambiar de canal, para no
   // encadenar startConstCarrier cada 2 ms
-  uint8_t canal = detMin + (millis() / 2) % (detMax - detMin + 1);  // barrido dentro del rango configurado
+  uint8_t canal = atkMin + (millis() / 2) % (atkMax - atkMin + 1);  // barrido dentro del rango de ataque
   if (canal == canalActual) return;
   canalActual = canal;
   marcar_atk(canal);
@@ -332,12 +353,12 @@ static bool detector_rebanada() {
         }
       }
     }
-    if ((detPrioridad || detContinua) && millis() - ultimoPasoDet >= (detPrioridad ? ((canalEscucha == 76 || (prevSpecBits[canalEscucha / 8] >> (7 - (canalEscucha % 8)) & 1)) ? 15 : 12) : 3)) {  // continua: 3 ms/canal por el rango; busqueda: tabla+76 con dwell 12-15 ms
+    if ((detPrioridad || detContinua) && millis() - ultimoPasoDet >= (detPrioridad ? (busqEstrecha ? 12 : ((canalEscucha == 76 || (prevSpecBits[canalEscucha / 8] >> (7 - (canalEscucha % 8)) & 1)) ? 15 : 3)) : 3)) {  // continua: 3 ms/canal; busqueda amplia: 3 ms (15 en 76/con energia); estrecha: 12 ms
       ultimoPasoDet = millis();
       ultimoReportado = 255;  // en cada canal nuevo se puede volver a reportar deteccion
       if (detPrioridad) {
-        if (++pasosDesdeEmit >= nPerm) { nuevaPasada(); pasosDesdeEmit = 0; }
-        canalEscucha = (busqCada++ % 10 == 9) ? 76 : hop_table[(busqIdx++) % hop_count];
+        if (++pasosDesdeEmit >= (busqMax - busqMin + 1)) { nuevaPasada(); pasosDesdeEmit = 0; }
+        canalEscucha = (!busqEstrecha && busqCada++ % 10 == 9 && detMin <= 76 && 76 <= detMax) ? 76 : busqPerm[(busqIdx++) % (busqMax - busqMin + 1)];
       } else {
         if (detPermIdx >= nPerm) nuevaPasada();
         canalEscucha = detPerm[detPermIdx++];
@@ -352,6 +373,14 @@ static bool detector_rebanada() {
       if (rpd) {
         uint8_t bit = canalEscucha;
         specBits[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+        if (detPrioridad && !busqEstrecha) {  // energia en este canal: estrechar la busqueda ahi
+          busqEstrecha = true;
+          busqDesde = millis();
+          int16_t mn = (int16_t)canalEscucha - 4, mx = (int16_t)canalEscucha + 4;
+          busqMin = (uint8_t)(mn < detMin ? detMin : mn);
+          busqMax = (uint8_t)(mx > detMax ? detMax : mx);
+          busqGenerar();
+        }
       }
       if (millis() - ultimoScanPrint >= 25) {
         ultimoScanPrint = millis();
@@ -436,11 +465,22 @@ static void perseguir() {
     estabaPortadora = true;  // al salir a conejo hay que rearmar (escucha->TX)
     persigueCanal = 255;  // sin sincronizar no hay ataque: atkBits en cero
     detPrioridad = true;  // buscando: escuchar continuo, sin rebanadas de ataque
+    busqEstrecha = false;
+    busqMin = detMin;
+    busqMax = detMax;
+    busqGenerar();
     candidatoIdx = candidatoFijo = -1;
     candidatoHits = candidatoFijoHits = hitsTotales = 0;
     Serial.println("[PERSIGUE] escuchando para sincronizar");
   }
   if (!sincronizado) {
+    if (busqEstrecha && millis() - busqDesde > 6000) {  // sin decodificar en la ventana estrecha: reampliar
+      busqEstrecha = false;
+      busqMin = detMin;
+      busqMax = detMax;
+      busqGenerar();
+      Serial.println("[PERSIGUE] sin deteccion: vuelve a rango amplio");
+    }
     // Busqueda: escucha continua por el detector (prioridad de deteccion).
     // No hay portadora todavia: persigueCanal queda en 255 y atkBits en cero
     // hasta confirmar sincronia con 2 tramas coherentes (ruido solo no
@@ -463,6 +503,7 @@ static void perseguir() {
           sincronizado = true;
           fijo = false;
           detPrioridad = false;
+          busqEstrecha = false;
           canalP = 255;
           persigueCanal = ch;
           ancla = anclaPendiente;
@@ -476,6 +517,7 @@ static void perseguir() {
           sincronizado = true;
           fijo = true;  // canal fuera de su tabla (p. ej. fijo 76): se fija ahi
           detPrioridad = false;
+          busqEstrecha = false;
           canalP = 255;
           canalFijo = ch;
           persigueCanal = ch;
@@ -506,10 +548,15 @@ static void perseguir() {
   }
   if (detRecienSalido) { detRecienSalido = false; canalP = 255; }
   uint8_t canalSig = fijo ? canalFijo : hop_table[((millis() - ancla) / 250) % hop_count];
-  persigueCanal = canalSig;
-  if (canalSig != canalP) {
-    canalP = canalSig;
-    radio.startConstCarrier(RF24_PA_MAX, canalSig);
+  if (canalSig < detMin || canalSig > detMax) {  // fuera del rango de deteccion: este turno no se ataca
+    if (canalP != 255) { radio.stopConstCarrier(); radio.powerUp(); canalP = 255; }
+    persigueCanal = 255;
+  } else {
+    persigueCanal = canalSig;
+    if (canalSig != canalP) {
+      canalP = canalSig;
+      radio.startConstCarrier(RF24_PA_MAX, canalSig);
+    }
   }
   mostrar_canal(canalSig);
 }
@@ -644,6 +691,17 @@ static void aplicar_config(char tipo, const String& buf) {
     Serial.printf("[CONFIG] rango detector = %u-%u\n", detMin, detMax);
     return;
   }
+  if (tipo == 'A') {  // A<min>,<max>\n : rango de ataque (barrido y persecucion)
+    int coma = buf.indexOf(',');
+    if (coma < 0) return;
+    uint8_t mn = (uint8_t)constrain(buf.substring(0, coma).toInt(), 0, 124);
+    uint8_t mx = (uint8_t)constrain(buf.substring(coma + 1).toInt(), 0, 124);
+    if (mx < mn) { uint8_t t = mn; mn = mx; mx = t; }
+    atkMin = mn;
+    atkMax = mx;
+    Serial.printf("[CONFIG] rango ataque = %u-%u\n", atkMin, atkMax);
+    return;
+  }
   if (tipo == 'L') {  // L<n,n,...>\n : lista del modo 3 (max 16, 0-124)
     uint8_t tmp[16];
     uint8_t n = 0;
@@ -678,7 +736,7 @@ static void revisar_selector() {
       }
       continue;
     }
-    if (c == 'C' || c == 'L' || c == 'D' || c == 'T') {
+    if (c == 'C' || c == 'L' || c == 'D' || c == 'T' || c == 'A') {
       cfgTipo = c;
       cfgBuf = "";
     } else if (c == '1') fijar_modo(M_PORTADORA);
