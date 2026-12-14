@@ -336,8 +336,10 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) nuevaPasada();
       canalEscucha = (busqCada++ % 10 == 9) ? 76 : detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
+      radio.ce(LOW);  // cambiar de canal con CE alto no reengancha el PLL: RPD/frames quedaban en cero
       radio.flush_rx();
       radio.setChannel(canalEscucha);
+      radio.startListening();
       delayMicroseconds(800);
       bool rpd = radio.testCarrier();
       if (rpd) {
