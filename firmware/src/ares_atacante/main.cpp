@@ -280,10 +280,6 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) nuevaPasada();
       canalEscucha = detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
-      if (millis() - ultimoScanPrint >= 50) {  // palito de escaneo para la GUI (throttled)
-        ultimoScanPrint = millis();
-        Serial.printf("[SCAN] %u\n", canalEscucha);
-      }
       radio.ce(LOW);
       SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
       digitalWrite(PIN_CSN, LOW);
@@ -305,9 +301,14 @@ static bool detector_rebanada() {
       radio.setChannel(canalEscucha);
       radio.startListening();
       delayMicroseconds(800);  // asentar el RX antes de muestrear el RPD
-      if (radio.testCarrier()) {
+      bool rpd = radio.testCarrier();
+      if (rpd) {
         uint8_t bit = canalEscucha;  // bit por canal absoluto 0..124
         specBits[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+      }
+      if (millis() - ultimoScanPrint >= 25) {  // palito de la GUI alineado con esta muestra
+        ultimoScanPrint = millis();
+        Serial.printf("[SCAN] %u %u\n", canalEscucha, rpd ? 1 : 0);
       }
     }
     if (radio.available()) {
@@ -335,16 +336,17 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) nuevaPasada();
       canalEscucha = (busqCada++ % 10 == 9) ? 76 : detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
-      if (millis() - ultimoScanPrint >= 50) {
-        ultimoScanPrint = millis();
-        Serial.printf("[SCAN] %u\n", canalEscucha);
-      }
       radio.flush_rx();
       radio.setChannel(canalEscucha);
       delayMicroseconds(800);
-      if (radio.testCarrier()) {
+      bool rpd = radio.testCarrier();
+      if (rpd) {
         uint8_t bit = canalEscucha;
         specBits[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+      }
+      if (millis() - ultimoScanPrint >= 25) {
+        ultimoScanPrint = millis();
+        Serial.printf("[SCAN] %u %u\n", canalEscucha, rpd ? 1 : 0);
       }
     }
     return true;
