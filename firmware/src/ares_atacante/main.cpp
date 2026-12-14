@@ -229,6 +229,7 @@ static bool detector_rebanada() {
   static uint8_t specBits[16] = {0}, detBits[16] = {0};  // bits por canal absoluto 0..124: RPD, trama valida (16 B = 128 bits)
   static bool specListo = false;
   static unsigned long ultimoPasoDet = 0;
+  static uint8_t busqCada = 0;  // cada 10 pasos de busqueda se intercala el 76 (rendezvous/fijo de la defensa)
   uint8_t nPerm = detMax - detMin + 1;
   auto nuevaPasada = [&]() {  // emite la fila SPEC de la pasada que cierra y remezcla el rango
     if (specListo) {
@@ -318,10 +319,11 @@ static bool detector_rebanada() {
         }
       }
     }
-    if (detPrioridad && millis() - ultimoPasoDet >= 3) {  // busqueda continua: rotar canal sin salir de RX
+    if (detPrioridad && millis() - ultimoPasoDet >= (canalEscucha == 76 ? 15 : 3)) {  // busqueda continua: rotar sin salir de RX; el 76 se dwell 15 ms
       ultimoPasoDet = millis();
+      ultimoReportado = 255;  // en cada canal nuevo se puede volver a reportar deteccion
       if (detPermIdx >= nPerm) nuevaPasada();
-      canalEscucha = detPerm[detPermIdx++];
+      canalEscucha = (busqCada++ % 10 == 9) ? 76 : detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
       radio.flush_rx();
       radio.setChannel(canalEscucha);
@@ -392,7 +394,8 @@ static void perseguir() {
   static uint8_t canalP = 255, canalFijo = 76;
   static unsigned long ancla = 0;
   static int16_t candidatoIdx = -1, candidatoFijo = -1;
-  static uint8_t candidatoHits = 0, candidatoFijoHits = 0;
+  static uint8_t candidatoHits = 0, candidatoFijoHits = 0, hitsTotales = 0;
+  static unsigned long anclaPendiente = 0;
   if (!persigIniciado) {
     persigIniciado = true;
     sincronizado = false;
@@ -409,7 +412,7 @@ static void perseguir() {
     persigueCanal = 255;  // sin sincronizar no hay ataque: atkBits en cero
     detPrioridad = true;  // buscando: escuchar continuo, sin rebanadas de ataque
     candidatoIdx = candidatoFijo = -1;
-    candidatoHits = candidatoFijoHits = 0;
+    candidatoHits = candidatoFijoHits = hitsTotales = 0;
     Serial.println("[PERSIGUE] escuchando para sincronizar");
   }
   if (!sincronizado) {
@@ -426,18 +429,22 @@ static void perseguir() {
         if (hop_table[i] == ch) encontrada = i;
       }
       if (encontrada >= 0) {
-        if (encontrada == candidatoIdx) candidatoHits++; else { candidatoIdx = encontrada; candidatoHits = 1; }
+        // 2 tramas validas de su tabla (de cualquier canal) confirman: el
+        // ruido no decodifica, asi que no hay falso positivo posible. La
+        // fase sale de la ultima trama (error <= su dwell de 250 ms).
+        anclaPendiente = millis() - (unsigned long)encontrada * 250UL;
         candidatoFijo = -1; candidatoFijoHits = 0;
-        if (candidatoHits >= 2) {
+        if (++hitsTotales >= 2) {
           sincronizado = true;
           fijo = false;
           detPrioridad = false;
           canalP = 255;
           persigueCanal = ch;
-          ancla = millis() - (unsigned long)encontrada * 250UL;
+          ancla = anclaPendiente;
           Serial.printf("[PERSIGUE] sincronizado en canal %u\n", ch);
         }
       } else {
+        hitsTotales = 0;
         if ((int16_t)ch == candidatoFijo) candidatoFijoHits++; else { candidatoFijo = ch; candidatoFijoHits = 1; }
         candidatoIdx = -1; candidatoHits = 0;
         if (candidatoFijoHits >= 2) {
@@ -451,8 +458,22 @@ static void perseguir() {
         }
       }
     }
-    mostrar_canal(detCanalEscucha);
+    display_bits(0b10011110);  // E = escuchando (buscar no es atacar: sin portadora todavia)
     return;
+  }
+  if (detFrameChannel >= 0 && !fijo) {  // refina la fase con cada trama oida ya sincronizado
+    uint8_t ch = (uint8_t)detFrameChannel;
+    detFrameChannel = -1;
+    for (uint8_t i = 0; i < hop_count; i++) {
+      if (hop_table[i] == ch) {
+        long med = (long)millis() - (long)i * 250L - (long)ancla;
+        long d = ((med % 5000) + 7500) % 5000 - 2500;
+        ancla += (unsigned long)(d / 2);
+        break;
+      }
+    }
+  } else {
+    detFrameChannel = -1;
   }
   if (detector_rebanada()) {  // ya sincronizado: intercalar deteccion con la persecucion
     mostrar_canal(persigueCanal);
