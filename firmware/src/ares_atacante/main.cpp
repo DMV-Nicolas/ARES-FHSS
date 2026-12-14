@@ -234,6 +234,7 @@ static bool detector_rebanada() {
   static bool specListo = false;
   static unsigned long ultimoPasoDet = 0;
   static uint8_t busqCada = 0;  // cada 10 pasos de busqueda se intercala el 76 (rendezvous/fijo de la defensa)
+  static unsigned long ultimoScanPrint = 0;
   uint8_t nPerm = detMax - detMin + 1;
   auto nuevaPasada = [&]() {  // emite la fila SPEC de la pasada que cierra y remezcla el rango
     if (specListo) {
@@ -279,6 +280,10 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) nuevaPasada();
       canalEscucha = detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
+      if (millis() - ultimoScanPrint >= 50) {  // palito de escaneo para la GUI (throttled)
+        ultimoScanPrint = millis();
+        Serial.printf("[SCAN] %u\n", canalEscucha);
+      }
       radio.ce(LOW);
       SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
       digitalWrite(PIN_CSN, LOW);
@@ -330,6 +335,10 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) nuevaPasada();
       canalEscucha = (busqCada++ % 10 == 9) ? 76 : detPerm[detPermIdx++];
       detCanalEscucha = canalEscucha;
+      if (millis() - ultimoScanPrint >= 50) {
+        ultimoScanPrint = millis();
+        Serial.printf("[SCAN] %u\n", canalEscucha);
+      }
       radio.flush_rx();
       radio.setChannel(canalEscucha);
       delayMicroseconds(800);
