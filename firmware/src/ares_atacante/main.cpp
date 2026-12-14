@@ -215,7 +215,7 @@ static bool detEscuchando = false, detRecienSalido = false;
 static bool detector_rebanada() {
   static uint8_t canalEscucha = 1, ultimoReportado = 255;
   static bool configurado = false;
-  static uint8_t specBits[13] = {0}, atkBits[13] = {0}, detBits[13] = {0};  // bits por canal absoluto 0..124: RPD, ataque, trama valida
+  static uint8_t specBits[16] = {0}, atkBits[16] = {0}, detBits[16] = {0};  // bits por canal absoluto 0..124: RPD, ataque, trama valida (16 B = 128 bits)
   static bool specListo = false;
   uint8_t nPerm = detMax - detMin + 1;
   // Canal de ataque actual (estado real de emision): se acumula en cada
@@ -233,11 +233,11 @@ static bool detector_rebanada() {
       if (detPermIdx >= nPerm) {  // fin de pasada: emitir espectro+ataque y mezclar otra vez
         if (specListo) {
           Serial.print("[SPEC] row=");
-          for (uint8_t b = 0; b < 13; b++) Serial.printf("%02X", specBits[b]);
+          for (uint8_t b = 0; b < 16; b++) Serial.printf("%02X", specBits[b]);
           Serial.print(" atk=");
-          for (uint8_t b = 0; b < 13; b++) Serial.printf("%02X", atkBits[b]);
+          for (uint8_t b = 0; b < 16; b++) Serial.printf("%02X", atkBits[b]);
           Serial.print(" det=");
-          for (uint8_t b = 0; b < 13; b++) Serial.printf("%02X", detBits[b]);
+          for (uint8_t b = 0; b < 16; b++) Serial.printf("%02X", detBits[b]);
           Serial.printf(" rng=%u-%u\n", detMin, detMax);
           memset(specBits, 0, sizeof(specBits));
           memset(atkBits, 0, sizeof(atkBits));
