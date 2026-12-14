@@ -227,6 +227,7 @@ static bool detector_rebanada() {
   static uint8_t canalEscucha = 1, ultimoReportado = 255;
   static bool configurado = false;
   static uint8_t specBits[16] = {0}, detBits[16] = {0};  // bits por canal absoluto 0..124: RPD, trama valida (16 B = 128 bits)
+  static uint8_t prevSpecBits[16] = {0};  // RPD de la pasada anterior: ahi se dwell largo al volver
   static bool specListo = false;
   static unsigned long ultimoPasoDet = 0;
   static uint8_t busqCada = 0;  // cada 10 pasos de busqueda se intercala el 76 (rendezvous/fijo de la defensa)
@@ -240,8 +241,9 @@ static bool detector_rebanada() {
       Serial.print(" det=");
       for (uint8_t b = 0; b < 16; b++) Serial.printf("%02X", detBits[b]);
       Serial.printf(" rng=%u-%u\n", detMin, detMax);
-      memset(specBits, 0, sizeof(specBits));
-      memset(atkBits, 0, sizeof(atkBits));
+          memcpy(prevSpecBits, specBits, sizeof(specBits));
+          memset(specBits, 0, sizeof(specBits));
+          memset(atkBits, 0, sizeof(atkBits));
       memset(detBits, 0, sizeof(detBits));
     }
     specListo = true;
@@ -319,7 +321,7 @@ static bool detector_rebanada() {
         }
       }
     }
-    if (detPrioridad && millis() - ultimoPasoDet >= (canalEscucha == 76 ? 15 : 3)) {  // busqueda continua: rotar sin salir de RX; el 76 se dwell 15 ms
+    if (detPrioridad && millis() - ultimoPasoDet >= ((canalEscucha == 76 || (prevSpecBits[canalEscucha / 8] >> (7 - (canalEscucha % 8)) & 1)) ? 15 : 3)) {  // busqueda: dwell 15 ms en el 76 y en canales con energia la pasada anterior
       ultimoPasoDet = millis();
       ultimoReportado = 255;  // en cada canal nuevo se puede volver a reportar deteccion
       if (detPermIdx >= nPerm) nuevaPasada();
