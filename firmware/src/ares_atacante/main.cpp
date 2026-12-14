@@ -33,7 +33,7 @@ static int16_t detFrameChannel = -1;     // ultimo canal con trama valida oida p
 static uint8_t detCanalEscucha = 1;      // canal de la rebanada de escucha en curso
 // Rango del detector (GUI/serial 'D<min>,<max>\n'): defecto 1..76.
 static uint8_t detMin = 1, detMax = 76;
-static uint8_t atkMin = 1, atkMax = 76;  // rango de ataque: barrido (1) y portadora de persecucion (5)
+static uint8_t atkMin = 1, atkMax = 76;  // rango de ataque: solo el barrido (1); la portadora de persecucion se limita al rango de deteccion
 static uint8_t detPerm[125];          // permutacion del rango, sin repetir
 static uint8_t detPermIdx = 125;     // fuerza la primera mezcla
 static uint32_t detRngState = 0;
