@@ -212,11 +212,21 @@ static bool detector_rebanada() {
   static uint8_t permIdx = 76;    // fuerza la primera mezcla
   static uint32_t rngState = 0;
   static bool configurado = false;
+  static uint8_t specBits[10] = {0};  // RPD por canal de la pasada (bits 1..76)
+  static bool specListo = false;
   if ((millis() % 6) < 3) {
     if (!detEscuchando) {
       detEscuchando = true;
       ultimoReportado = 255;
-      if (permIdx >= 76) {  // nueva pasada: mezclar 1..76 (xorshift, semilla por millis)
+      if (permIdx >= 76) {  // fin de pasada: emitir la fila de espectro y mezclar otra vez
+        if (specListo) {
+          Serial.print("[SPEC] row=");
+          for (uint8_t b = 0; b < 10; b++) Serial.printf("%02X", specBits[b]);
+          Serial.println();
+          memset(specBits, 0, sizeof(specBits));
+        }
+        specListo = true;
+        if (!rngState) rngState = millis() ^ 0x9E3779B9UL ^ (uint32_t)analogRead(0);
         if (!rngState) rngState = millis() ^ 0x9E3779B9UL ^ (uint32_t)analogRead(0);
         for (uint8_t i = 0; i < 76; i++) perm[i] = i + 1;
         for (int i = 75; i > 0; i--) {
@@ -251,6 +261,11 @@ static bool detector_rebanada() {
       radio.flush_rx();
       radio.setChannel(canalEscucha);
       radio.startListening();
+      delayMicroseconds(800);  // asentar el RX antes de muestrear el RPD
+      if (radio.testCarrier()) {
+        uint8_t bit = canalEscucha - 1;
+        specBits[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+      }
     }
     if (radio.available()) {
       uint8_t frame[FRAME_SIZE];
