@@ -21,6 +21,7 @@ static const byte PIPE[6] = "NODO1";     // direccion de la defensa (trx_node DI
 static uint8_t canalesEsp[16] = {5, 15, 25, 35, 45, 55, 65, 75, 76};
 static uint8_t nCanalesEsp = 9;
 static uint8_t canalBloqueo = 76;
+static uint8_t ataqueCanalActual = 255;  // canal TX actual en modos 2 y 7 (para el espectro)
 // Rango del detector (GUI/serial 'D<min>,<max>\n'): defecto 1..76.
 static uint8_t detMin = 1, detMax = 76;
 static uint8_t detPerm[125];          // permutacion del rango, sin repetir
@@ -224,7 +225,7 @@ static bool detector_rebanada() {
   uint8_t atkNow = 255;
   if (modo == M_BLOQUEO) atkNow = canalBloqueo;
   else if (modo == M_PORTADORA || modo == M_CANALES) atkNow = canalActual;
-  else if (modo == M_SECUESTRO) atkNow = hop_table[0];
+  else if (modo == M_CONEJO || modo == M_SECUESTRO) atkNow = ataqueCanalActual; // TX bursts: suplantacion salta por su tabla; secuestro barre balizas y luego fija el 80
   if (atkNow != 255) atkBits[atkNow / 8] |= (uint8_t)(0x80 >> (atkNow % 8));
   if ((millis() % 6) < 3) {
     if (!detEscuchando) {
@@ -488,6 +489,7 @@ static void secuestro() {
       barrido = (barrido + 1) % hop_count;
       radio.stopListening();
       radio.setChannel(hop_table[barrido]);
+      ataqueCanalActual = hop_table[barrido];
       uint8_t frame[FRAME_SIZE] = {0};
       frame[0] = PROTOCOL_VERSION;
       frame[1] = objetivo;       // indice que su receptor adopta
@@ -500,6 +502,7 @@ static void secuestro() {
   } else if (millis() - ultimoRefuerzo >= 250) {
     ultimoRefuerzo = millis();
     radio.startConstCarrier(RF24_PA_MAX, canalObj);
+    ataqueCanalActual = canalObj;
     enPortadora = true;
   }
   mostrar_canal(canalObj);
@@ -601,6 +604,7 @@ static void inyectar() {
   if (idx != ultimoIdx) {
     ultimoIdx = idx;
     radio.setChannel(canal);
+    ataqueCanalActual = canal;
   }
   // Suplantacion: trama 'M' valida (version/SYNC_ID/FEC/CRC) con el texto
   // "conejo"; la defensa la acepta y entrega como mensaje del par.
