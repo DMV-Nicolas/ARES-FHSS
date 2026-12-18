@@ -1,4 +1,10 @@
 .venv
+venv
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
 # Entorno de build
 .pio/
@@ -6,5 +12,10 @@
 
 # Credenciales: nunca al repo
 secrets.h
+
+# Build artifacts de arduino-cli
 *.bin
 *.elf
+
+# OS
+.DS_Store

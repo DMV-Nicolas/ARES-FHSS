@@ -2,7 +2,7 @@
 
 Bases teóricas de las que se sustenta el proyecto *Sistema de Comunicación Táctica Anti-Jamming mediante FHSS* (ESP32 + nRF24L01+, banda ISM de 2,4 GHz), para la materia Teoría de la Información y Sistemas de Comunicaciones.
 
-Cada sección desarrolla la teoría de un pilar del proyecto y la conecta con las decisiones de diseño documentadas en el pre-informe, el backlog, la propuesta ARES (`firmware/docs/protocolo_ares.md`) y el código actual.
+Cada sección desarrolla la teoría de un pilar del proyecto y la conecta con las decisiones de diseño documentadas en el pre-informe, el backlog, la propuesta ARES (`jammer/docs/protocolo_ares.md`) y el código actual.
 
 ## 1. Mapa general: qué sustenta a qué
 
@@ -107,9 +107,9 @@ La ventana de exposición explica la asimetría: el transmisor es vulnerable sol
 
 ### 3.6 Elección de canales y coexistencia Wi-Fi
 
-El nRF24L01+ define canales de 1 MHz desde 2400 MHz: $f = 2400 + n$ MHz, $n = 0\ldots125$ (cubre hasta 2525 MHz). La banda ISM va de 2400 a 2483,5 MHz, así que solo los canales $n = 0\ldots83$ están dentro de la banda de uso libre (los canales ≥ 84 — como el 85, 2485 MHz señalado en `recomendaciones_esenciales_fhss.md` — quedan fuera).
+El nRF24L01+ define canales de 1 MHz desde 2400 MHz: $f = 2400 + n$ MHz, $n = 0\ldots125$ (cubre hasta 2525 MHz). La banda ISM va de 2400 a 2483,5 MHz, así que solo los canales $n = 0\ldots83$ están dentro de la banda de uso libre (los canales ≥ 84 (como el 85, 2485 MHz) quedan fuera).
 
-Los canales Wi-Fi de 20 MHz solapan cada uno ≈ 20 canales nRF consecutivos (Wi-Fi 1 centrado en 2412 MHz cubre ≈ 2402–2422; Wi-Fi 6 en 2437 cubre ≈ 2427–2447; Wi-Fi 11 en 2462 cubre ≈ 2452–2472). Dentro de 2400–2483,5 MHz es **imposible** elegir 8–64 canales a 1 MHz de separación sin solapar Wi-Fi: solo hay estrechas bandas de guarda entre canales Wi-Fi. La propuesta ARES lo declara y asume la coexistencia degradada (la interferencia que el sistema sufre del Wi-Fi del salón es, además, parte de lo que se mide como "pérdida natural" en la línea base). El pre-informe, en cambio, propone $M = 64$ canales "libres de tráfico Wi-Fi": esa lista debe construirse **midiendo** el entorno primero (caracterización de canales), no asumiéndola (hallazgo de `recomendaciones_esenciales_fhss.md`: "no asuman que existen 64 canales libres").
+Los canales Wi-Fi de 20 MHz solapan cada uno ≈ 20 canales nRF consecutivos (Wi-Fi 1 centrado en 2412 MHz cubre ≈ 2402–2422; Wi-Fi 6 en 2437 cubre ≈ 2427–2447; Wi-Fi 11 en 2462 cubre ≈ 2452–2472). Dentro de 2400–2483,5 MHz es **imposible** elegir 8–64 canales a 1 MHz de separación sin solapar Wi-Fi: solo hay estrechas bandas de guarda entre canales Wi-Fi. La propuesta ARES lo declara y asume la coexistencia degradada (la interferencia que el sistema sufre del Wi-Fi del salón es, además, parte de lo que se mide como "pérdida natural" en la línea base). El pre-informe, en cambio, propone $M = 64$ canales "libres de tráfico Wi-Fi": esa lista debe construirse **midiendo** el entorno primero (caracterización de canales), no asumiéndola ("no asuman que existen 64 canales libres").
 
 ## 4. La secuencia de salto: LFSR
 
@@ -201,7 +201,7 @@ La decisión de incluir FEC en la trama (#8) responde a la **colisión parcial**
 
 ### 6.3 El precio en la trama: 42 > 32
 
-Codificar los 24 bytes de payload del pre-informe con Hamming (7,4): 24 B = 48 nibbles → 48 × 7 = 336 bits = **42 bytes**, más los 5 bytes de cabecera → 47 bytes, por encima del máximo de 32 bytes del FIFO del nRF24L01+ (hallazgo ya documentado en `recomendaciones_esenciales_fhss.md`). Opciones de diseño coherentes con la teoría: reducir el payload útil (cada byte de datos se expande a 14 bits = 1,75 B, así que el máximo que cabe es 14 B de datos: 5 de cabecera + 25 de FEC + 2 de CRC = 32 exactos) o fragmentar el mensaje en varias tramas. La trama del walking skeleton y la propuesta ARES usan payloads de 11–12 bytes, en línea con esa cota. Es un ejemplo concreto de que el throughput no es gratis: la redundancia $1 - R_c$ se paga en espacio de la trama (o en más tramas por mensaje).
+Codificar los 24 bytes de payload del pre-informe con Hamming (7,4): 24 B = 48 nibbles → 48 × 7 = 336 bits = **42 bytes**, más los 5 bytes de cabecera → 47 bytes, por encima del máximo de 32 bytes del FIFO del nRF24L01+ (hallazgo ya documentado). Opciones de diseño coherentes con la teoría: reducir el payload útil (cada byte de datos se expande a 14 bits = 1,75 B, así que el máximo que cabe es 14 B de datos: 5 de cabecera + 25 de FEC + 2 de CRC = 32 exactos) o fragmentar el mensaje en varias tramas. La trama del walking skeleton y la propuesta ARES usan payloads de 11–12 bytes, en línea con esa cota. Es un ejemplo concreto de que el throughput no es gratis: la redundancia $1 - R_c$ se paga en espacio de la trama (o en más tramas por mensaje).
 
 ### 6.4 Lo que ya trae la radio: Enhanced ShockBurst
 
@@ -265,7 +265,7 @@ El Auto-ACK de ESC hace que el receptor transmita un acuse por el mismo canal in
 
 ### 8.4 Alimentación y brownouts
 
-Los picos de corriente en la conmutación TX del nRF24L01+ causan caídas de tensión que reinician los registros de la radio (volátiles): el síntoma observable es pérdida del primer paquete tras cada salto y reinicios del ESP32. La mitigación (regulador dedicado de 3,3 V + condensadores de desacoplo 100 µF + 100 nF cerca de la radio) está documentada en `docs/hardware_y_conexiones.md`. Relevancia teórica-metodológica: un brownout durante el ensayo invalida la muestra en curso de PDR/BER (introduce pérdidas que no son del canal), por lo que la estabilidad eléctrica es condición de validez de las métricas, no un detalle cosmético.
+Los picos de corriente en la conmutación TX del nRF24L01+ causan caídas de tensión que reinician los registros de la radio (volátiles): el síntoma observable es pérdida del primer paquete tras cada salto y reinicios del ESP32. La mitigación (condensadores de desacoplo 100 µF + 100 nF cerca de la radio, sobre la salida 3V3 del ESP32) está documentada en `docs/hardware_y_conexiones.md`. Relevancia teórica-metodológica: un brownout durante el ensayo invalida la muestra en curso de PDR/BER (introduce pérdidas que no son del canal), por lo que la estabilidad eléctrica es condición de validez de las métricas, no un detalle cosmético.
 
 ## 9. Regulación y ética
 
@@ -322,4 +322,4 @@ Los picos de corriente en la conmutación TX del nRF24L01+ causan caídas de ten
 - B. Sklar, F. Harris, *Digital Communications: Fundamentals and Applications*, 3.ª ed., Pearson. (Codificación de canal, síndrome.)
 - Nordic Semiconductor, *nRF24L01+ Single 2.4 GHz Transceiver Product Specification*, v1.0. (Datasheet: canalización, GFSK, sensibilidad, PLL 130 µs, ESC, CRC, whitening.)
 - Agencia Nacional del Espectro (Colombia), Resolución ANE 105 de 2020 y sus modificaciones (Res. ANE 809 de 2025): planeación del espectro y bandas de uso libre.
-- Documentos internos: `docs/Pre-informe de Proyecto - Sistema de Comunicación Táctica Anti-Jamming FHSS.md` (marco y metodología), `docs/backlog.md` (alcance), `firmware/docs/protocolo_ares.md` (protocolo y ataques), `docs/hardware_y_conexiones.md` (capa eléctrica), `docs/recomendaciones_esenciales_fhss.md` (cotas de diseño: 42 > 32, canales, regulación).
+- Documentos internos: `docs/Pre-informe de Proyecto - Sistema de Comunicación Táctica Anti-Jamming FHSS.md` (marco y metodología), `jammer/docs/protocolo_ares.md` (protocolo y ataques), `docs/hardware_y_conexiones.md` (capa eléctrica).

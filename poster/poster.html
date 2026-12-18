@@ -19,7 +19,7 @@
 
 <figure class="strip">
   <img src="assets/diagrama_sistema.svg" alt="Diagrama de bloques del sistema FHSS">
-  <figcaption>Fig. 1 — Arquitectura del enlace: cadena TX → canal FHSS → RX, con el nodo atacante.</figcaption>
+  <figcaption>Fig. 1 — Arquitectura del enlace: TX → canal FHSS → RX, con el nodo atacante, y estructura de la trama de 27 bytes.</figcaption>
 </figure>
 
 <main class="cols">
@@ -60,29 +60,12 @@
   <section class="col">
     <h2>3 · Metodología e implementación</h2>
     <ul>
-      <li><strong>Hardware:</strong> ESP32 DevKit V1 + nRF24L01+ (GFSK 1&nbsp;Mbps, +0&nbsp;dBm, PLL 130&nbsp;µs); regulador 3.3&nbsp;V dedicado con desacoplo contra <em>brownouts</em>.</li>
+      <li><strong>Hardware:</strong> ESP32 DevKit V1 + nRF24L01+ (GFSK 1&nbsp;Mbps, +0&nbsp;dBm, PLL 130&nbsp;µs); alimentación desde el pin 3V3 del ESP32 con desacoplo (100&nbsp;µF + 100&nbsp;nF) contra <em>brownouts</em>.</li>
       <li><strong>FHSS:</strong> LFSR con semilla precompartida (PSK), M&nbsp;=&nbsp;64 canales, T<sub>hop</sub>&nbsp;=&nbsp;25&nbsp;ms, Auto‑ACK desactivado.</li>
       <li><strong>Sincronización sin canal de control:</strong> <em>rendezvous</em> con balizas que llevan el índice de salto + corrección de deriva de reloj con cada trama alineada.</li>
       <li><strong>FEC:</strong> Hamming(7,4) + CRC en cada trama para colisiones parciales de frecuencia.</li>
       <li><strong>Instrumentación:</strong> backend Python + dashboard web con métricas en vivo (PDR, BER, canal actual).</li>
     </ul>
-
-    <table class="frame">
-      <caption>Trama de 27 bytes ('M' v2)</caption>
-      <tr>
-        <td class="b">0</td><td class="b">1</td><td class="b">2</td><td class="b">3</td>
-        <td class="b">4</td><td class="b">5–25</td><td class="b">26</td>
-      </tr>
-      <tr>
-        <td>VER<br><span class="fn">protocolo</span></td>
-        <td>SEQ<br><span class="fn">pérdidas → PDR</span></td>
-        <td>SYNC<br><span class="fn">filtro de red</span></td>
-        <td>TIPO<br><span class="fn">M · P · C</span></td>
-        <td>LEN<br><span class="fn">bytes payload</span></td>
-        <td>PAYLOAD<br><span class="fn">Hamming(7,4)</span></td>
-        <td>CRC-8<br><span class="fn">integridad</span></td>
-      </tr>
-    </table>
 
     <h2>4 · Protocolo de pruebas</h2>
     <p class="lead">2&nbsp;m en interior, ráfagas de 100–1020 paquetes + benchmark PRBS por escenario, medición sobre radio real. Cada tipo de ataque se evalúa sobre <strong>canal fijo</strong> y <strong>FHSS</strong>:</p>

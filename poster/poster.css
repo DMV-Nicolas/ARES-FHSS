@@ -157,7 +157,7 @@ caption {
   text-align: left;
   padding-bottom: 0.25cm;
 }
-.frame td, .results th, .results td {
+.results th, .results td {
   border: 0.05cm solid var(--line);
   padding: 0.2cm 0.2cm;
   font-size: 20pt;
@@ -165,11 +165,6 @@ caption {
   line-height: 1.2;
   word-wrap: break-word;
 }
-/* trama de 27 bytes: 7 columnas compactas, payload destacado */
-.frame td { font-size: 13pt; padding: 0.14cm 0.08cm; }
-.frame .b { background: var(--ink); color: #ffffff; font-weight: bold; font-size: 12pt; padding: 0.1cm 0.08cm; }
-.frame .fn { font-size: 9.5pt; color: var(--muted); }
-.frame td:nth-child(6) { width: 22%; }
 .results th { background: var(--ink); color: #ffffff; }
 /* 6 escenarios: filas compactas para que la tabla no domine la columna */
 .results th, .results td { font-size: 17pt; padding: 0.12cm 0.15cm; }

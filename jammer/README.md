@@ -1,4 +1,4 @@
-# Firmware ARES-FHSS
+# Jammer ARES-FHSS
 
 Proyecto PlatformIO con varios entornos. Cada placa tiene sus pines: no se copian entre sí.
 
