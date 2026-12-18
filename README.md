@@ -23,7 +23,7 @@ ARES-FHSS/
 │   ├── trx_node/trx_node.ino                   # Firmware ESP32 + nRF24L01+ (RF24): FHSS, FEC, PRBS
 │   └── README.md                               # Instalación, API y nota de banco (EN_AA)
 ├── jammer/                                     # Atacante (jammer) y otras placas: proyecto PlatformIO multi-entorno
-├── poster/                                     # Póster académico del proyecto (HTML/CSS + PDF)
+├── poster/                                     # Póster académico del proyecto (HTML/CSS)
 ├── docs/
 │   ├── Pre-informe de Proyecto ... FHSS.md   # Planteamiento, marco teórico, metodología
 │   ├── hardware_y_conexiones.md              # Componentes, conexiones SPI y alimentación
